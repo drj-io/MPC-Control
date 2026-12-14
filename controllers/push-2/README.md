@@ -78,6 +78,21 @@ changes what the MPC's pads play) makes no difference to them.
 note. Under the tempo, the display names what is held: the notes for keys (`C1 E1 G1`),
 the MPC's pad for a drum pad (`A05`). The names stay for a moment after you let go.
 
+**Shift + Note puts a keyboard on the display**, in place of the mixer: a piano
+keyboard over the whole range the keys can play, with the keys you hold lit, and under
+it the chord they make (`C add9`, `Dm7`, `C/E` for a C chord over an E) and the notes.
+The chord's root is lit in a colour of its own, in every octave you play it in.
+Shift + Note again brings the mixer back. The buttons round the display keep doing what
+they did; only their names are not shown meanwhile.
+
+![The keyboard page on the Push 2's display](../../docs/images/push-2-keyboard.png)
+
+It shows what you play in the keys layout, in any scale and layout of the pads. It does
+not show drum pads, or notes the MPC plays from a sequence. A chord is named when its
+notes are one of about thirty chords, whatever their octaves; the lowest note decides
+between two readings (C E G A is C6 over C, Am7 over A). Anything else shows the notes
+alone.
+
 **So are the drum pads a sequence plays.** In the drum layout, while the MPC plays, a pad
 turns green for as long as the sequence sounds it. Most hits show, not all, and a pad's
 first hit after Play can be missed: the MPC doesn't tell the Push what it plays, so the
@@ -87,8 +102,16 @@ out, put `playbackLights = off` in
 [`settings.txt`](#themes-and-the-play-colour). Notes a sequence plays on a keys track
 are not shown.
 
-**Layout** switches between keys and drum pads by hand. The choice lasts until you
-change track.
+**Layout** steps through drum pads, pad zones and keys by hand. The choice lasts until
+you change track.
+
+**Pad zones** is for the MPC Live III and MPC XL, whose pads sense where they are hit.
+The 8×8 becomes the MPC's 16 pads again, but each as a **block of 2×2**: one Push pad
+for each of the pad's four zones, so a pad that plays a different sample from each zone
+(see [Load to zone](#load-to-zone)) can be played from the Push. Each block is in its
+pad's colour, every other block dim so that the blocks show. Octave ▲ ▼ change the pad
+bank, as for drum pads. Which Push pad of a block plays which zone has not been checked
+on an MPC yet (see [Known gaps](#known-gaps)).
 
 ### Keys and scales
 
@@ -98,6 +121,13 @@ a row, each row a fourth above the one below, C1 in the bottom-left corner.
 **The lights** show the scale: root notes in the **current track's colour**, the
 scale's other notes white, notes outside the scale dark. (On a track that is white or
 has no colour: roots white, the other scale notes dim.)
+
+The **Colour** layout ("chromatic colour") plays the same notes as Chromatic, but each
+note of the scale has a colour of its own, counted from the root. In C major: C green,
+D blue, E purple (a blue violet), F pink, G red, A orange (a red orange), B yellow. Notes outside the scale are dark,
+though they still play, and a pad you hold is white. A scale of more than seven notes
+starts the colours again at its eighth note. **Colour dim** is the same in softer
+colours: each one paler and darker.
 
 **Scale** opens the scale page, and closes it again; it is bright while the page is
 open. On the page the two rows of buttons by the display choose the key, and the display
@@ -109,7 +139,7 @@ labels them:
 |---|---|
 | Upper row 1–6 | Root **C, G, D, A, E, B** |
 | Lower row 1–6 | Root **F, B♭, E♭, A♭, D♭, G♭** |
-| Upper 7 | Next **layout**: In key → Chromatic → Piano |
+| Upper 7 | Next **layout**: In key → Chromatic → Colour → Colour dim → Piano |
 | Lower 7 | Next **row spacing**: Fourths → Thirds → Sequential |
 | Upper 8 / Lower 8 | Previous / next **scale** |
 | **Swing** encoder (it clicks) | Scrolls through the scales, one a click |
@@ -195,7 +225,7 @@ so they always start from the parameter's current value: nothing jumps.
 | **Double Loop** | Loop on / off for the current sequence | |
 | **Automate** | Global automation: off → read (green) → write (red) | |
 | **Undo** | Undo | Redo |
-| **Setup** | Next theme | Previous theme |
+| **Setup** | The settings, on the display: see [Setup](#setup). Bright while the page is open | |
 | **Scale** | Opens / closes the [scale page](#keys-and-scales) | |
 
 ## The MPC's screens, clips and buttons
@@ -206,7 +236,7 @@ so they always start from the parameter's current value: nothing jumps.
 | **Mix** | Channel Mixer | Pad Mixer |
 | **Clip** | Clip Matrix | Grid (the clip's notes) |
 | **Device** | Track Edit (the track's instrument) | |
-| **Master** | The Main screen | |
+| **Master** | Home: the MPC's Main screen, and the Push back in **Session** with every page of its own closed (Browse or another menu, the scale page, the keyboard on the display) | |
 | **Add Track** | Opens a choice of track type on the six left buttons above the display, named on the display: **Drum, Keygroup, Plugin, MIDI, Audio, CV**. One press makes that track. Add Track again leaves without making one. **Plugin** goes on to [the plugin and its preset](#choosing-a-plugin-and-a-preset) | |
 | **Add Device** | On a plugin track: [choose its plugin, then the preset](#choosing-a-plugin-and-a-preset). On any other track: the MPC's **Sounds** button | On a plugin track: the presets straight away |
 | **New** | A new clip in the selected slot, if it is empty | A new scene that captures what is playing |
@@ -229,7 +259,8 @@ key holds the MPC's button. They have no Shift layer.
 same for the plugin track you are on.
 
 1. **The plugin.** The Push's display lists the MPC's instruments by name, in the look of
-   your theme, the chosen one in the middle. Turn the **Swing** encoder, any of the eight
+   your theme, the chosen one in the middle. It opens at the track's own plugin: on a new
+   track, the MPC's default one, so Select straight away keeps it. Turn the **Swing** encoder, any of the eight
    encoders, or press the **Up / Down** arrows to move through the list; **Previous** and
    **Next** step through it too. **Select** puts the chosen plugin on the track, **Close**
    leaves the track's plugin as it is.
@@ -258,8 +289,10 @@ the folder you were in.
 |---|---|
 | **Swing** encoder, the eight encoders, **Up / Down**, **Previous / Next** (upper buttons 2, 3) | Move through the list |
 | Upper button 8 on a folder: **Open**. Also the **Right** arrow | Goes into the folder |
+| The **Right** arrow on a sample | Plays it on the pad the margin names (see [Preview](#preview)) |
 | Upper button 8 on a file: **Load**, or **Load to track** | Loads the file into the project (see below). The page stays open, so you can load several |
 | **Preview** (upper button 5): off / on, bright while on | Plays each sample the list rests on, on a drum pad, before you keep it (see [Preview](#preview)) |
+| **To zone 1** … **To zone 4** (upper button 6, on a sample), and the four left **lower buttons** | Puts the sample in one zone of the pad you hit last. The lower buttons choose the zone, the chosen one bright (see [Load to zone](#load-to-zone)) |
 | **Folder up** (upper button 1), **Left** arrow | Back to the folder above, and from a place to the list of places |
 | **Close** (upper button 7), **Browse** again | Leaves |
 
@@ -280,35 +313,89 @@ replaces the project that is open, and that is left to the MPC's own Browser, wh
 asks first. For that, and for the MPC's search and filters, **Shift + Browse** shows the
 MPC's own Browser on the MPC's screen.
 
+#### Load to zone
+
+On an MPC Live III or MPC XL a drum pad can play a different sample from each of its
+four zones. **To zone** puts the chosen sample in one zone of **the pad you hit last**
+and leaves the pad's other zones alone. It needs a drum track as the current track.
+
+1. Hit the pad. Choose the zone with the four left **lower buttons** (Zone 1 to 4: bottom
+   left, bottom right, top left, top right, as the MPC numbers them). In the pad zones layout the zone follows
+   the Push pad you hit.
+2. Stop on a sample and press upper button 6, which names the zone: **To zone 2**.
+3. The MPC's screen flips to Track Edit for three or four seconds while the Push works
+   it, then comes back and says what was done: how the pad's zones are laid out now
+   ("Pad A02: 2 zones, side by side"), when that changed, then "Loaded Snare to Pad A02
+   Zone 2".
+4. The Push moves on to the next zone, so four presses fill Zones 1 to 4.
+
+**Auto-zone.** After each load the pad's zones are laid out for the samples it has (in
+its first four layers), on Track Edit's Tune/Mix page (the "MPCe" corners):
+
+| Samples on the pad | Zones |
+|---|---|
+| 1 | It plays from all four zones |
+| 2 | **Side by side**: the first on the left half (zones 1 and 3), the second on the right (2 and 4). Or **stacked**, chosen in Setup: the first on the bottom half (1 and 2), the second on the top (3 and 4) |
+| 3 | Each on its own zone; zone 4 (or whichever has none) plays the first again |
+| 4 | Each on its own zone |
+
+"The first" is the lowest layer that has a sample; a layer with no sample plays from no
+zone. With auto-zone **Off** in Setup each layer plays from its own zone only, whatever
+the pad has (layer 1 from zone 1, layer 2 from zone 2 ...), so a pad with one sample then
+plays it from zone 1 only.
+
+How it works, and what follows from it:
+
+- The MPC gives the Push no way to name a pad's layer, so the Push does what you would
+  do by hand: it adds the sample to the project, opens Track Edit, taps the layers' zone
+  corners, taps the layer's SAMPLE field and turns the data dial to the sample. It reads
+  back what it can after each step and stops if something isn't as expected.
+- **The Push waits while it works.** Its display shows a box, "Loading to zone 2", with
+  the step it is on, and it takes no presses, encoder turns or pad hits until the load
+  is done (the drum pads stop playing the MPC's pads for those seconds). Leave the MPC
+  alone too: if a pad is hit on the MPC, the track changes, a window opens or the screen
+  is moved, the load stops, says so, and takes the sample out of the project again if
+  it had added it.
+- The zone corners are read off the MPC's screen by the program that draws the Push's
+  display. Without it the sample still goes into the layer, the zones are left as they
+  are, and the message says so.
+- Every step is in the MPC's undo history; Undo takes them back one at a time.
+- Nothing is loaded while the MPC records or while a window is open on its screen.
+
 #### Preview
 
 With **Preview** on, a sample you stop on in the list is played, about a third of a
-second after the list comes to rest. It needs a **drum track** as the current track,
-and it plays on **the pad you hit last**: hit the pad you want to fill, then browse.
+second after the list comes to rest, **by the MPC's own Browser**: the same audition you
+get on the MPC, from disk, without loading anything. No pad is used, nothing goes into
+the project or the undo history, and Load, To zone and the pads work as usual meanwhile.
+It works on any kind of track.
 
-The MPC has no way to play a file for the Push, so the preview borrows that pad. The
-sample is loaded onto it, the pad is pressed, and when you move on or leave the page the
-load is undone and the pad has its own sample back. The last button reads **Keep** while
-a preview is on the pad: press it and the sample stays there.
+**The Right arrow plays the chosen sample**, with Preview on or off. With Preview off it
+is a way to hear only the samples you ask for.
 
-What follows from that:
+How: the program that draws the Push's display keeps a folder on the MPC's internal
+drive, **User > Push 2 Preview**, with one file in it. For each preview it copies the
+sample into that file, and the Push switches the MPC Browser's **▶** off and on, which
+makes the MPC play the chosen file again. What you see and what follows from it:
 
-- The MPC's screen names each load ("Loaded … onto Pad A06") and each undo, and it
-  stalls for about a third of a second at each preview.
-- A sample the project already has is not previewed (the MPC's screen says so): undoing
-  its load would take it off the pads that play it. **Load** still loads it.
-- The undo is only done while the preview is still the last thing done on the MPC. If
-  you change something else meanwhile, the sample stays on the pad and the MPC's screen
-  says so; the MPC's Undo takes it off.
-- Nothing is previewed while the MPC records, or while a window is open on its screen.
-- A sample that is still sounding when you move on is cut off if the MPC is stopped
-  (the Push presses the MPC's Stop twice, which silences everything). While a sequence
-  plays it is left to ring out.
-- If the pad you hit last is in another pad bank than the one showing, the sample is
-  loaded there but not played.
-- Previews use the MPC's undo history: anything you had undone can no longer be redone
-  after one.
+- While Preview is in use, **the MPC's screen shows its Browser on that folder**. It is
+  walked there (Places, User, the folder) as soon as Preview goes on, or Browse opens
+  with Preview on, which takes two or three seconds. Meanwhile the Push's display shows
+  a box, "Getting Preview ready", and the Push waits, as for [Load to zone](#load-to-zone).
+  After that a preview is quick and shows nothing. When you close Browse, the MPC's
+  screen goes back to what it showed, and ▶ to how you had it.
+- If you take the MPC's Browser somewhere else meanwhile, the next preview isn't heard
+  from there; the Push notices and puts the Browser back on the folder, behind the box.
+- The Push finds the folder as the newest one in User, so **the MPC's Browser has to be
+  sorted by date (Modified, newest first)**, as it is out of the box. Sorted another
+  way, the preview says so on the MPC's screen.
+- Each preview copies the sample onto the internal drive (up to 64 MB a file).
+- The MPC's Audition settings (its AUDITION button: level, Sync, Warp) apply.
 - Preview goes back to off each time the Push is plugged in.
+
+**The margin says where a load goes.** On a drum track the Browse page's right margin
+names the pad: **Loads to / pad A03**, the pad you hit last. It follows the pads you
+hit, on the Push or the MPC, within half a second. Load and To zone go to that pad.
 
 If a window is open on the MPC, the Push loads nothing until it is closed. The list comes
 from the program that draws the Push's display; without it, Browse shows the MPC's own
@@ -321,9 +408,23 @@ your MPC OS doesn't offer is dark too, and the MPC's log names it (`push2: butto
 
 ## Themes and the play colour
 
+### Setup
+
+**Setup** opens a page of settings on the display, and closes it again. Each setting has
+its name over one of the encoders and its value under the name:
+
+| Encoder, and the button under the name | Setting |
+|---|---|
+| 1: **Theme** | The look of the Push: turn through the 21 themes |
+| 2: **Auto-zone** | How [Load to zone](#load-to-zone) lays out a pad's zones: **Side by side** (the default), **Stacked** or **Off** |
+
+Turn the encoder over a setting to change it (about a fifth of a turn to a step), or
+press the upper button under its name to step on (with Shift: back). **Close** (upper
+button 8) or Setup again leaves. Settings are kept in `settings.txt`, as below.
+
 A theme is a look for the whole Push: the display's colours, type and bar style, and the
-colours of the lights. There are 21. **Setup** steps to the next one, **Shift + Setup**
-to the previous one; the display names the theme for a moment.
+colours of the lights. There are 21; the display names the theme for a moment when it
+changes.
 
 ![The 21 themes on the Push 2's display](../../docs/images/push-2-themes/all.png)
 
@@ -385,18 +486,19 @@ playbackLights = off
 |---|---|
 | `root` | `C`, `Db`, `D`, `Eb`, `E`, `F`, `Gb`, `G`, `Ab`, `A`, `Bb`, `B` (or, in quotes, `"C#"`, `"F#"`…) |
 | `scale` | a scale's name in small letters without spaces: `major`, `minor`, `dorian`, `harmonicminor`, `minorpentatonic`, `halfwhole`, `phrygiandominant`, `spanish`… |
-| `layout` | `inkey`, `chromatic`, `piano` |
+| `layout` | `inkey`, `chromatic`, `colour`, `colourdim`, `piano` |
 | `rows` | `fourths`, `thirds`, `sequential` |
 | `octave` | `-1`, `0` (the default), `1` or `2`: how many octaves the keys start above where they start by themselves. One that is too low or too high for the root is brought back in |
 | `playbackLights` | `on` (the default) or `off`: whether a drum pad turns green while a sequence plays it |
+| `autoZone` | `sides` (the default), `stacked` or `off`: how Load to zone lays out a pad's zones |
 
 A line that is left out, or that the script can't make sense of, gives the default (the
 script's log names what it didn't understand).
 
 Three ways to change it:
 
-- **On the Push:** Setup for the theme, the scale page for the key, Octave ▲ ▼ for the
-  octave. The display helper saves them to `settings.txt`. If the helper isn't running
+- **On the Push:** the Setup page for the theme, the scale page for the key, Octave ▲ ▼
+  for the octave. The display helper saves them to `settings.txt`. If the helper isn't running
   at that moment, the Push keeps the choice through an unplug and replug, and the helper
   saves it when it next starts. What is lost is a choice the helper never got to save
   before the MPC was switched off or its software restarted.
@@ -523,13 +625,27 @@ the MPC doesn't need restarting.
   - A sample goes onto the pad hit last only on a drum track (seen on the MPC Live III,
     2026-12-12). On a plugin track it only joins the project's samples; keygroup, audio
     and MIDI tracks were not tried.
-  - **Preview is new (2026-12-12) and has not been used from the Push yet.** Its steps
-    were tried one at a time on an MPC Live III from a test console, with factory
-    samples: the load onto the pad hit last, the press (the MPC's meters moved), the
-    undo, and Stop pressed twice to silence a sample. It works on drum tracks only, and
-    by borrowing a pad and the MPC's undo: see [Preview](#preview) for what that costs.
-    Not tried: a pad set to play only while held, very long or very large files, and
-    previewing while a sequence plays.
+  - **Load to zone and the pad zones layout are new (2026-12-13) and have not been used
+    from the Push yet.** Each step of Load to zone was tried by hand on an MPC Live III
+    from a test console (adding the sample, finding the Tune/Mix and Velocity pages,
+    tapping a zone corner, tapping a SAMPLE field and turning the dial, reading the
+    layer's sample back), and the whole sequence only against a stand-in MPC. Not tried:
+    the sequence at its real speed, the MPC XL (the same script; its screen is read the
+    other way up, by its model's name), and a pad in another bank than the one showing.
+    **Which zone is which**: zone 1 is the bottom left of a pad, 2 the bottom right, 3
+    the top left, 4 the top right, for Load to zone and for the Push pads of a block
+    alike. (Reported on the MPC Live III on 2026-12-13; the first build counted from the
+    top left, and every zone was a row out.)
+  - **The keyboard page (Shift + Note) is new (2026-12-13)**: drawn and checked as
+    pictures in every theme, not yet looked at on the Push.
+  - **Preview through the MPC's own Browser is new (2026-12-13).** Its steps were tried
+    on an MPC Live III from a test console: walking the MPC's Browser to the folder,
+    reading its ▶ and chosen row off the screen, and the MPC reading the file afresh
+    each time ▶ goes on (seen by the file's access time; nobody listened). The whole of
+    it was run there by the Push's own buttons from the console, not by hand on the
+    Push, and on the MPC XL not at all. (It replaced two earlier ways the same day: a
+    preview loaded onto the pad hit last and undone, and one on a pad of its own, H01
+    or H16. Both borrowed a pad, and were clunky.)
   - A folder shows at most its first 1000 folders and files, and says when there are more.
   - If the MPC can't load a file it may open a window of its own to say so. Close it
     on the MPC.

@@ -228,3 +228,36 @@ func TestPlayedIsDrawn(t *testing.T) {
 		t.Error("something else changed")
 	}
 }
+
+// While the Push waits for the MPC, a box is drawn over the page, in every theme.
+func TestWaitBox(t *testing.T) {
+	state, err := readState("testdata/volume.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, look := range themes {
+		plain := render(state, look)
+		waiting := *state
+		waiting.Wait = &Wait{Title: "Loading to zone 2", Text: "Reading the pad's zones · pad A03 · please wait"}
+		boxed := render(&waiting, look)
+		if plain.RGBAAt(displayWidth/2, displayHeight/2) == boxed.RGBAAt(displayWidth/2, displayHeight/2) &&
+			plain.RGBAAt(20, 20) == boxed.RGBAAt(20, 20) {
+			t.Errorf("%s: no box is drawn", look.ID)
+		}
+		other := waiting
+		other.Wait = &Wait{Title: "Loading to zone 2", Text: "Putting in the sample · pad A03 · please wait"}
+		changed := render(&other, look)
+		same := true
+		for y := 90; y < 130 && same; y++ {
+			for x := 220; x < displayWidth-220; x++ {
+				if changed.RGBAAt(x, y) != boxed.RGBAAt(x, y) {
+					same = false
+					break
+				}
+			}
+		}
+		if same {
+			t.Errorf("%s: the box's line doesn't show the step", look.ID)
+		}
+	}
+}

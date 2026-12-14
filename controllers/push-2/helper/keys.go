@@ -73,6 +73,8 @@ type keymap struct {
 	down   [padCount]bool
 	count  int              // how many are down
 	recent []int            // pads pressed since none was down
+	last   int              // the pad that went down last, -1 before any has
+	hits   int              // how many times a pad has gone down
 	upAt   time.Time        // when the last one came up
 	now    func() time.Time // the clock (a test has its own)
 }
@@ -85,7 +87,7 @@ type heard struct {
 }
 
 func newKeymap() *keymap {
-	k := &keymap{now: time.Now}
+	k := &keymap{now: time.Now, last: -1}
 	for i := range k.held {
 		k.held[i] = -1
 	}
@@ -166,6 +168,8 @@ func (k *keymap) touch(pad int, down bool) {
 	if k.count == 0 {
 		k.recent = k.recent[:0]
 	}
+	k.last = pad
+	k.hits++
 	k.count++
 	if !slices.Contains(k.recent, pad) {
 		k.recent = append(k.recent, pad)
@@ -339,6 +343,14 @@ func (k *keyboard) heard() heard {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	return k.keys.heardNow()
+}
+
+// lastPad is the pad of the Push that was hit last (0 to 63 from the bottom left; -1 if none
+// has been since the helper started), and how many hits there have been.
+func (k *keyboard) lastPad() (pad, hits int) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.keys.last, k.keys.hits
 }
 
 // set takes a new state from the script.

@@ -116,7 +116,7 @@ Each controller has a choice or two of its own:
   display) and the colour a playing clip pulses to:
   `./install.sh --theme neon --play-colour FF8800 mpc-xl.local` (Windows:
   `install.bat -Theme neon -PlayColour FF8800`). Without these options the installer
-  leaves the Push 2's settings as they are; the Setup button on the Push changes the
+  leaves the Push 2's settings as they are; the Setup page on the Push changes the
   theme too. Pictures and the choices are in its
   [guide](controllers/push-2/README.md#themes-and-the-play-colour).
 
@@ -189,7 +189,7 @@ troubleshooting): [APC mini mk2](controllers/apc-mini-mk2/README.md),
 | Encoders | The chosen value for the eight tracks in the window; master volume; tempo | Fine adjustment |
 | Play, Record | Play / stop; record | Play from the start; overdub |
 | Scale | The page for the keys' root, scale and layout | |
-| Setup | Next theme | Previous theme |
+| Setup | A page of settings on the display (so far the theme) | |
 
 ## How it works
 

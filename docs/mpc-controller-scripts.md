@@ -234,7 +234,14 @@ the same way, and was for the Accent key until that was taken out). `Press()` an
 
 **Pads.** `mpc.controlSurface.pads.CurrentBank` is the pad bank, 0 for bank A. Writing
 it changes the bank on the MPC (confirmed on the MPC XL, 2026-12-09); the highest value
-it took was 3, and a write past that left it at 3 with no error. `pads.NumBanks` reads
+it took there was 3, and a write past that left it at 3 with no error. On an MPC Live
+III with a drum track current (2026-12-13) it took 0 to 7, banks A to H, and a write of
+8 or 9 left it at 7; `pads.SetCurrentBank(7)` and `GetCurrentBank()` do the same. (What
+the current track was on the XL that day was not noted.) There, in bank H,
+`pads.Press(1, 0.01)` made `LastHitPad()` read 113 (H01; the velocity read back as
+0.01), a `project.Load` of a sample then went to that pad and `Undo` took it back, and
+the same soft press in bank A made it read 1 again. A press and a release add nothing
+to the undo history. `pads.NumBanks` reads
 `nil`. `pads.LightRGBColor(n)` (n from 1 to 64) returns text like `{ff0000}`, and
 `pads.IsPadVisible(n)` a boolean: pad 17 was not visible with bank 3 current, so these
 "virtual pads" look like the pads of banks A to D counted straight through.
@@ -249,7 +256,8 @@ builds its scales and layouts on this. The other way round doesn't work: calling
 error, but the pad does not then play the three together (MPC XL, 2026-12-09; reported as
 "chords don't work", what a pad did sound was not noted). So a script can't make a chord
 pad.
-`mappings.pads.AddNoteToMpcPadQuadrant(ch, note, quadrantIndex)` exists (untried).
+`mappings.pads.AddNoteToMpcPadQuadrant(ch, note, padIndex, quadrantIndex)` maps a note to
+one zone of a pad: see [A pad's layers and zones](#a-pads-layers-and-zones-mpc-live-iii-2026-12-13).
 
 **Virtual pad *n* is note 36 + *n* only in one setting of the MPC's Pad Perform.** Pad
 Perform (the NOTES button) decides what the MPC's pads play on a plugin or keygroup
@@ -548,6 +556,90 @@ from its display driver). This is what the Push 2's Preview is built on.
 - Not tried: `Load` with a keygroup, audio or MIDI track current; a pad whose sample
   plays only while it is held; `Press` while the MPC records (it would be expected to
   record the hit).
+
+### The MPC's own Browser, driven by a script (MPC Live III, 2026-12-13)
+
+Looked at for a preview that doesn't borrow a pad. From the test console, with pictures of
+the MPC's screen and the files' access times (the internal drive is exFAT, mounted
+`relatime`: the first read after a write moves a file's access time on).
+
+- **Its ▶ (F2) is a switch, not a play button**: "play when chosen". While it is on, the
+  Browser plays the chosen file when the choice changes, and **each time ▶ goes on it
+  plays the chosen file, read afresh from disk**: three times in a row with the file
+  rewritten in between, each was read within about 30 ms. Off and on in one call work.
+  With ▶ off, choosing a file reads nothing. On, it shows pale blue `(199, 205, 225)`;
+  off, the screen's dark `(23, 23, 23)`.
+- **AUDITION (F3)** opens a small panel with a level and AUTO, SYNC and WARP switches,
+  which `CurrentPopup` does not report; a tap on the empty list closes it.
+- **The list is sorted as the user chose** (out of the box: Modified, newest first), so
+  a rewritten file moves to the top, and a row number is no name.
+- **Places tab** at (89, 147), its first place **User** (the drive `/nvme`) at
+  (130, 224). A tap on a place that is already the current one does nothing.
+  `cursorLeft` goes up a folder and stops at the top of the place (eight in one call
+  work); `dataDial.Twist(-99)` chooses the first row; `cursorRight` opens a folder;
+  choosing a row in a folder just opened needs a call of its own.
+- The five location buttons at the top (1 to 5) are the user's; 5 was
+  `[User] MPC Documents/Tracks`. Not used.
+- Nothing about the Browser can be read by a script: not its folder, its choice or its
+  switches. The screen and the access times were the only ways to tell.
+
+### A pad's layers and zones (MPC Live III, 2026-12-13)
+
+Looked at for "Load to zone": putting a sample in one layer of a drum pad, and making
+each layer answer to one of the pad's four zones. Tried from the test console on a
+scratch drum track, with pictures of the MPC's screen read from its display driver.
+
+- **`Load` always fills layer 1** of the pad hit last (a second load replaced the
+  first). No script function names a layer.
+- **Track Edit** (`RequestModeChange("Track Edit")`) shows the pad hit last. Its second
+  tab, pressed with `mpc.controlSurface.fKey2.Press()`, has four pages, and each more
+  press shows the next: the sample's waveform, **Tune/Mix**, **Velocity**, **Random**.
+  From another tab the press lands on the waveform page. (The tab row has a second set
+  behind its last button, where F2 is something else.)
+- **The Q-Links say which page it is.** `mpc.controlSurface.qlinks[i]` (16 of them, 0 to
+  15) has `TargetName`, `ValueString`, `GetPosition()`, `GetValue()`, `SetValue(x)`,
+  `SetPosition(n)`, `Twist(delta)`, `Touch`. On Tune/Mix they are `Layer 1 Semi Tune`,
+  `Fine Tune`, `Level`, `Sample Pan` (12 to 15), then layer 2 (8 to 11), 3 (4 to 7) and
+  4 (0 to 3). On Velocity: `Layer N Sample`, `Offset`, `Vel Start`, `Vel End`, layer 1
+  at 12 again. On the Global tab: `Global Semi Tune` at 12. On the waveform page they
+  are empty while the layer shown has no sample.
+- **`Layer N Sample` reads a layer's sample by name** (`ValueString`: `Trap-Kick-Kick`,
+  or `None`). It does not set it: `SetValue(1)` or more gives the first sample of the
+  project's list, anything less gives `None`, and `Twist` and `SetPosition` never got
+  past `None`. Each attempt left two entries in the undo history.
+- **The data dial sets it.** A tap (`mpc.tui.MouseDown` / `MouseUp`) on a layer's SAMPLE
+  field puts the focus there, with no window. `dataDial.Twist(n)` then moves the layer's
+  sample `n` places through the list **None, then the project's samples in the order
+  `GetSampleNames()` gives them**, stopping at either end. Seen: +1 `Dirt Hat 06`, +1
+  `Dirt Kick 01`, +3 `Trap-Melodic-…`, +5 `Trap-Snares-Snare` (the last), -2
+  `Trap-Kick-Kick`. The change shows in `Layer N Sample` at the next look, not at once.
+  The SAMPLE fields are at x 170 and y 243, 388, 533, 678 (layer 1 to 4) of the upright
+  1280 × 800 screen, on the Tune/Mix page and the Velocity page alike.
+- **A pad's zones are per layer, on Tune/Mix:** the "MPCe" column has an icon of four
+  corners for each layer, one corner for each zone of the pad that plays the layer. All
+  four are lit at first. **A tap on a corner switches that zone off or on** for the
+  layer (one undo entry a tap; several taps can go in one call). A tap in the middle of
+  the icon does nothing. The icons' middles are at x 416 and y 228, 373, 518, 663; a
+  corner is tapped 26 across and 24 up or down from there.
+- **Nothing tells a script whether a corner is on.** No Q-Link has it. On the screen a
+  lit corner is white (255, 255, 255) and an unlit one grey (69, 69, 76), 40 pixels
+  across and up or down from the icon's middle: a program beside the MPC software can
+  read that from the display driver.
+- **A message on the MPC's screen blocks taps under it.** A tap on a corner in the
+  lower rows while `ShowTUIFeedback` was showing a message there did nothing.
+- **The pad shown changes when a pad is hit.** Two pads hit by hand during the probes
+  moved Track Edit to those pads, between one step and the next.
+- **Layer Play** (Global tab) is Velocity, Random or Crossfade, and something before
+  Velocity that was not looked at. It is not a Q-Link. A tap on the field and the dial
+  change it. The factory kits made for these pads use Crossfade (`zonePlayTime` 3 in
+  their track files) and leave every layer on all four zones.
+- **`mappings.pads.AddNoteToMpcPadQuadrant(channel, note, padIndex, quadrantIndex)`**
+  takes a pad 0 to 15 and a quadrant; `IsMpcPadQuadrantMapped(padIndex, quadrantIndex)`
+  then reads true, and `RemoveNoteToMpcPadQuadrant(channel, note)` takes it away.
+  Quadrants 0 to 4 were all accepted. The MPC numbers a pad's zones 1 bottom left, 2
+  bottom right, 3 top left, 4 top right (reported by the user on the MPC Live III,
+  2026-12-13); the Push 2 script passes the zone less one as `quadrantIndex`. Whether
+  that is the MPC's own counting for this function has not been seen separately.
 
 ### The MPC's pads, and what they tell a script (MPC Live III, 2026-12-11)
 

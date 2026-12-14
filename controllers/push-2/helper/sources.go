@@ -95,16 +95,17 @@ func oneOf(values ...string) func(string) bool {
 // checked for being a plain word, so that a scale added to the script needs nothing here. The
 // octave is how many octaves the keys are moved by, which the script keeps between -1 and 2.
 var savable = map[string]func(string) bool{
-	"theme":  knownTheme,
-	"root":   oneOf("C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"),
-	"scale":  regexp.MustCompile(`^[a-z][a-z0-9]{0,31}$`).MatchString,
-	"layout": oneOf(keyLayouts...),
-	"rows":   oneOf(keyRows...),
-	"octave": oneOf("-1", "0", "1", "2"),
+	"theme":    knownTheme,
+	"root":     oneOf("C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"),
+	"scale":    regexp.MustCompile(`^[a-z][a-z0-9]{0,31}$`).MatchString,
+	"layout":   oneOf(keyLayouts...),
+	"rows":     oneOf(keyRows...),
+	"octave":   oneOf("-1", "0", "1", "2"),
+	"autoZone": oneOf("sides", "stacked", "off"),
 }
 
 var (
-	keyLayouts = []string{"inkey", "chromatic", "piano"}
+	keyLayouts = []string{"inkey", "chromatic", "colour", "colourdim", "piano"}
 	keyRows    = []string{"fourths", "thirds", "sequential"}
 )
 

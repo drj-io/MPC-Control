@@ -41,6 +41,11 @@ local function logged(env, text)
   return false;
 end
 
+local function callsText(env) return table.concat(env.calls, "; "); end
+
+-- The next theme: Setup opens the settings, the button under Theme steps it, Setup closes them.
+local function nextTheme(env) env:press(CC.setup); env:press(CC.upper); env:press(CC.setup); end
+
 test("loads without io/os, creates no globals, reports itself", function()
   local env = stub.new();
   env:load(SCRIPT, "push2");
@@ -104,9 +109,11 @@ test("palette: 66 entries, 8-bit values split 7+1, then reapplied before the fir
   local count = 0;
   for index in pairs(entries) do
     count = count + 1;
-    check(index >= 52 and index <= 117, "palette index " .. index .. " outside the script's range");
+    check(index >= 45 and index <= 117, "palette index " .. index .. " outside the script's range");
   end
-  equal(count, 66, "palette entries (12 fixed colours + 27 MPC colours, full and dim)");
+  equal(count, 73, "palette entries (7 soft note colours + 12 fixed colours + 27 MPC colours, full and dim)");
+  -- The soft green: 00FF00 a quarter of the way to white (40 FF 40), at 40% (1A 66 1A).
+  equal(entries[45]:sub(8), string.char(0x1A, 0, 0x66, 0, 0x1A, 0, 0x60, 0), "the first soft note colour");
   equal(entries[PLAY]:sub(8), string.char(0x7F, 1, 0x7F, 1, 0x7F, 1, 0x7F, 1), "the play colour is white by default");
   check(reapplyAt and firstLedAt and reapplyAt < firstLedAt, "reapply must come before the LEDs");
   -- white = FF FF FF, white FF: each FF is sent as 7F 01
@@ -677,7 +684,7 @@ test("an MPC that doesn't say how its pads are lit: no pad turns green, nothing 
   noFailures(env);
 end);
 
-test("Note mode: layout follows the track type, Layout switches keys and drum pads, Session returns", function()
+test("Note mode: layout follows the track type, Layout steps through drum pads, pad zones and keys, Session returns", function()
   local env, push2 = start();
   env:press(CC.note);                   -- Plugin track -> keys
   equal(env.routes["note:0:36"].target, "virtualPad", "plugin track -> keys");
@@ -696,9 +703,37 @@ test("Note mode: layout follows the track type, Layout switches keys and drum pa
   local _, colour = env:lastSent("note", 36 + 1 + 8);
   equal(colour, 66, "drum pad shows the MPC pad's colour");
 
+  -- Layout again: the zones layout. Each of the MPC's sixteen pads is a block of 2 x 2, one
+  -- Push pad for each of its zones: top left 0, top right 1, bottom left 2, bottom right 3.
+  env.calls = {};
+  env:press(CC.layout);
+  equal(env:countRoutes("padZone"), 64, "zones: every pad plays a zone");
+  equal(env:countRoutes("pad"), 0, "zones: no whole-pad mappings left");
+  -- (Zone 1 is the bottom left of a pad, 2 the bottom right, 3 the top left, 4 the top right:
+  -- the zone less one goes to the MPC.)
+  for note, want in pairs({ [36] = "0 0", [37] = "0 1", [44] = "0 2", [45] = "0 3",          -- MPC pad 1: the bottom-left block
+                            [38] = "1 0", [52] = "4 0", [99] = "15 3", [90] = "15 0" }) do    -- pad 2, pad 5, pad 16
+    local r = env.routes["note:0:" .. note];
+    equal(r.target .. " " .. r.pad .. " " .. r.zone, "padZone " .. want, "zones: Push pad " .. note);
+  end
+  check(callsText(env):find("ShowTUIFeedback Push 2: pad zones", 1, true), "named on the MPC's screen: " .. callsText(env));
+  env.mpc.controlSurface.pads[5].Colour.value = 0xFFFF0000;       -- MPC pad 6: columns 2-3, rows 2-3
+  for _, note in ipairs({ 36 + 2 + 16, 36 + 3 + 16, 36 + 2 + 24, 36 + 3 + 24 }) do
+    _, colour = env:lastSent("note", note);
+    equal(colour, 66, "zones: the block shows its pad's colour (pad " .. note .. ")");
+  end
+  env.mpc.controlSurface.pads[1].Colour.value = 0xFFFF0000;       -- MPC pad 2, beside pad 1: columns 2-3, rows 0-1
+  for _, note in ipairs({ 36 + 2, 36 + 3, 36 + 2 + 8, 36 + 3 + 8 }) do
+    _, colour = env:lastSent("note", note);
+    equal(colour, 66 + 27, "zones: every other block is dim, so that the blocks show (pad " .. note .. ")");
+  end
+  env.calls = {};
+  env:press(55);
+  equal(env.mpc.controlSurface.pads.CurrentBank.value, 1, "zones: Octave steps the MPC's pad bank, as for drum pads");
+
   env:press(CC.layout);
   equal(env.routes["note:0:36"].target, "virtualPad", "Layout again: back to keys");
-  equal(env:countRoutes("pad"), 0, "keys: no MPC pad mappings left");
+  equal(env:countRoutes("pad") + env:countRoutes("padZone"), 0, "keys: no MPC pad mappings left");
 
   env.mpc.tracks.currentTrack.Type.value = "Drum";
   env.mpc.tracks.currentTrack.Index.value = 1;      -- track change: the layout follows the type
@@ -794,6 +829,69 @@ test("keys chromatic: every semitone, the scale shown in the lights; sequential 
   noFailures(env);
 end);
 
+test("keys chromatic colour: every semitone, each note of the scale in its own colour, the rest dark", function()
+  -- The MPC's track colours: green, blue, purple, pink, red, orange, yellow.
+  local DEGREE = { 65, 83, 84, 88, 66, 68, 71 };
+  local env = start({ settings = "layout = colour\n" });
+  env.mpc.tracks.currentTrack.Colour.value = RED_TRACK;
+  env:press(CC.note);
+  equal(rowPlays(env, 0), "36,37,38,39,40,41,42,43", "bottom row: semitones from C1, as chromatic");
+  equal(plays(env, 44), "41", "second row a fourth up");
+  -- C major: C D E F G A B.
+  local major = { [0] = 1, [2] = 2, [4] = 3, [5] = 4, [7] = 5, [9] = 6, [11] = 7 };
+  for pad = 0, 11 do
+    local note = 36 + pad;
+    local want = major[pad] and DEGREE[major[pad]] or OFF;
+    local which = pad < 8 and 36 + pad or 36 + 8 + (pad - 5);   -- along the bottom row, then the second
+    equal(light(env, "note", which), want, "C1 + " .. pad);
+  end
+  equal(light(env, "note", 36 + 8), DEGREE[4], "the second row starts on F: pink");
+  equal(light(env, "note", 36 + 8 + 2), DEGREE[5], "G above it, red, as on the bottom row");
+
+  -- Held: white; let go: its colour again. (With the helper's keyboard, which lets the script
+  -- hear the pads.)
+  env = start({ settings = "layout = colour\n" });
+  env.keyboard = env.now;
+  env:press(CC.note);
+  env:note(36 + 2, 100);
+  equal(light(env, "note", 36 + 2), WHITE, "D held: white");
+  equal(light(env, "note", 36 + 8 + 4), DEGREE[6], "A, not held, keeps its colour");
+  env:note(36 + 2, 0);
+  equal(light(env, "note", 36 + 2), DEGREE[2], "let go: blue again");
+
+  -- The colours go by the scale's notes from the root: D dorian's F is its third, purple.
+  env = start({ settings = "root = D\nscale = dorian\nlayout = colour\n" });
+  env:press(CC.note);
+  equal(light(env, "note", 36), DEGREE[1], "D, the root: green");
+  equal(light(env, "note", 37), OFF, "D#: not in the scale, dark");
+  equal(light(env, "note", 39), DEGREE[3], "F: the third note, purple");
+  equal(light(env, "note", 44 + 5), DEGREE[7], "C (second row, from G): the seventh, yellow");
+
+  -- The scale page steps to it after chromatic, and its label says what it is.
+  env = start();
+  env:press(CC.note);
+  env:press(CC.scale);
+  env:press(CC.upper + 6);
+  check(logged(env, "C Major, chromatic colour"), "the MPC's screen and the journal name it");
+  equal(light(env, "note", 37), OFF, "C#: dark");
+  equal(light(env, "note", 38), DEGREE[2], "D: blue");
+  env:press(CC.upper + 6);
+  check(logged(env, "C Major, chromatic colour dim"), "then the dim one");
+
+  -- Colour dim: the same notes and the same dark pads, in softer colours of their own: each
+  -- the colour taken a quarter of the way to white, at 40%. They go to the Push with the
+  -- palette, in entries 45 to 51.
+  local SOFT = { 45, 46, 47, 48, 49, 50, 51 };
+  equal(light(env, "note", 36), SOFT[1], "C: soft green");
+  equal(light(env, "note", 37), OFF, "C#: dark");
+  equal(light(env, "note", 38), SOFT[2], "D: soft blue");
+  equal(light(env, "note", 41), SOFT[4], "F: soft pink");
+  equal(plays(env, 37), "37", "every semitone plays, as chromatic");
+  env:press(CC.upper + 6);
+  check(logged(env, "C Major, piano"), "then piano");
+  noFailures(env);
+end);
+
 test("keys piano: white keys with the black keys above them; root and scale only change the lights", function()
   local env = start({ settings = "root = D\nscale = dorian\nlayout = piano\n" });
   env.mpc.tracks.currentTrack.Colour.value = RED_TRACK;
@@ -828,7 +926,9 @@ test("Octave keeps the root bottom-left; how low it goes depends on the root", f
   equal(light(env, "cc", OCTAVE_UP), OFF, "no higher");
   -- Changing to a layout or root where that octave isn't allowed brings it back in.
   env:press(CC.scale);
-  env:press(CC.upper + 6);              -- layout: chromatic -> piano, which always starts on C
+  env:press(CC.upper + 6);              -- layout: chromatic -> chromatic colour -> colour dim
+  env:press(CC.upper + 6);              -- -> piano, which always starts on C
+  env:press(CC.upper + 6);
   equal(plays(env, 36), "60", "piano from C3, the highest it goes");
   noFailures(env);
 end);
@@ -876,8 +976,12 @@ test("scale page: the display rows choose root, layout, rows and scale; Swing sc
   check(saved("scale=chromatic"), "the list goes round");
   env:cc(CC.swing, 1); env:cc(CC.swing, 1); env:cc(CC.swing, 1);     -- dorian
 
-  env:press(CC.upper + 6);              -- layout: chromatic -> piano
-  check(saved("layout=piano"), "the layout is saved");
+  env:press(CC.upper + 6);              -- layout: chromatic -> chromatic colour
+  check(saved("layout=colour"), "the layout is saved");
+  env:press(CC.upper + 6);              -- -> colour dim
+  check(saved("layout=colourdim"), "and colour dim");
+  env:press(CC.upper + 6);              -- -> piano
+  check(saved("layout=piano"), "and the next");
   equal(light(env, "cc", CC.lower + 6), OFF, "rows does nothing for the piano: dark");
   env.logs = {};
   env:press(CC.lower + 6);
@@ -953,8 +1057,8 @@ test("settings.txt: root, scale, layout and rows; a bad value keeps the default 
   check(table.concat(env.logs, "\n"):find("push2: settings: theme studio, play colour theme, keys C Lydian, in key, sequential", 1, true), "the journal names the keys");
 
   for text, why in pairs({ ["root = H"] = "root must be C, Db, D", ["root = 12"] = "root must be", ["scale = disco"] = "scale must be",
-                           ["layout = wide"] = "layout must be inkey, chromatic, piano",
-                           ["layout = chords"] = "layout must be inkey, chromatic, piano",   -- tried, and taken out
+                           ["layout = wide"] = "layout must be inkey, chromatic, colour, colourdim, piano",
+                           ["layout = chords"] = "layout must be inkey, chromatic, colour, colourdim, piano",   -- tried, and taken out
                            ["rows = fifths"] = "rows must be fourths, thirds, sequential" }) do
     env = start({ settings = text .. "\ntheme = neon\n" });
     env:press(CC.note);
@@ -1284,7 +1388,7 @@ end);
 
 test("a choice made on the Push is kept at the next plug-in until settings.txt has it", function()
   local env, push2 = start({ settings = "theme = vintage\nroot = D\n" });
-  env:press(CC.setup);                                        -- vintage -> neon
+  nextTheme(env);                                             -- vintage -> neon
   env:press(CC.note); env:press(55);                          -- an octave up
   equal(paletteRGB(env, PLAY), "00E5FF", "neon");
   env.logs = {};
@@ -1302,7 +1406,7 @@ test("a choice made on the Push is kept at the next plug-in until settings.txt h
   check(not logged(env, "@display save"), "nothing more is asked for: " .. table.concat(env.logs, " | "));
   check(not logged(env, "not saved yet"), "nothing is said to be unsaved");
 
-  env:press(CC.setup);                                        -- neon -> neondark, and then the file is edited by hand
+  nextTheme(env);                                             -- neon -> neondark, and then the file is edited by hand
   env.settings = "theme = arc\nroot = D\n";
   env.logs = {};
   push2.OnLoad(); env:tick();
@@ -1311,26 +1415,63 @@ test("a choice made on the Push is kept at the next plug-in until settings.txt h
   equal(plays(env, 36), "38", "and its octave, none");
   check(not logged(env, "@display save"), "nothing is asked for");
 
-  env:press(CC.setup);                                        -- arc -> vintage; then the file is taken away
+  nextTheme(env);                                             -- arc -> vintage; then the file is taken away
   env.settings = nil;
   push2.OnLoad(); env:tick();
   equal(paletteRGB(env, RED), "FF0000", "no file any more: the defaults, studio");
-  env:press(CC.setup);                                        -- studio -> arc, with no file before or after
+  nextTheme(env);                                             -- studio -> arc, with no file before or after
   push2.OnLoad(); env:tick();
   equal(paletteRGB(env, GREEN), "30FFA0", "without a file the choice is kept as well");
   noFailures(env);
 end);
 
-test("Setup steps through the themes, Shift+Setup back: lights, display state and a save line", function()
+test("Shift + Note: the display shows a keyboard in place of the mixer, until Shift + Note again", function()
+  local env, push2 = start({ keyboard = 0 });        -- the helper's keyboard is there: it plays the keys
+  local function page() return (env.files[STATE] or ""):match('"page":"(%a+)"'); end
+  env:press(CC.note);
+  env:tick();
+  equal(page(), "mix", "Note alone: the mixer stays");
+  env.calls = {};
+  env:cc(CC.shift, 127); env:press(CC.note); env:cc(CC.shift, 0);
+  env:tick();
+  equal(page(), "piano", "Shift + Note: the keyboard page");
+  equal(callsText(env), "ShowTUIFeedback Push 2: keyboard on the display", "said on the MPC's screen, and the pads stay as they are");
+  check(logged(env, "push2: display: keyboard"), "and in the journal");
+  has(env.files[STATE], '"pads":"keys"', "still the keys layout");
+  has(env.files[STATE], '"play":{"notes":[36,', "and the helper still has the notes of the pads, which it lights the keys by");
+  -- The scale page and a menu show over it, and it is there again after them.
+  env:press(CC.scale); env:tick();
+  equal(page(), "scale", "the scale page shows over it");
+  env:press(CC.scale); env:tick();
+  equal(page(), "piano", "and the keyboard is back after it");
+  env:press(CC.session); env:tick();
+  equal(page(), "piano", "it stays in Session too (nothing is lit there)");
+  env:cc(CC.shift, 127); env:press(CC.note); env:cc(CC.shift, 0);
+  env:tick();
+  equal(page(), "mix", "Shift + Note again: the mixer");
+  has(env.files[STATE], '"pads":"clip"', "and Shift + Note did not change the pad mode");
+  -- It is off again when the Push is plugged in.
+  env:cc(CC.shift, 127); env:press(CC.note); env:cc(CC.shift, 0);
+  push2.OnLoad(); env:tick();
+  equal(page(), "mix", "after a replug: the mixer");
+  noFailures(env);
+end);
+
+test("Setup shows the settings: the button under Theme steps through the themes, with lights, display state and a save line", function()
   local env = start({ filesystem = false });               -- the state goes to the log, as on the MPC
   local _, colour = env:lastSent("cc", CC.setup);
   equal(colour, GREY, "Setup is lit as a button that works");
+  env.calls = {};
+  equal(env:press(CC.setup), "script", "Setup goes to the script");
+  _, colour = env:lastSent("cc", CC.setup);
+  equal(colour, WHITE, "and is bright while its page is open");
+  equal(callsText(env), "", "opening the page changes nothing");
   local order = { "arc", "vintage", "neon", "neondark", "terminal", "darknet", "redroom", "pulsar", "refinement", "paper", "aurora",
                   "slowops", "brutalism", "retrofuture", "afrofuture", "swisspunk", "technoindustrial", "zine", "renaissance",
                   "artificer", "studio" };
   for _, id in ipairs(order) do
     env:clearSent(); env.logs = {}; env.calls = {};
-    equal(env:press(CC.setup), "script", "Setup goes to the script");
+    env:press(CC.upper);
     local said = table.concat(env.logs, "\n");
     check(said:find("push2: @display save theme=" .. id, 1, true), id .. ": save line, got " .. said);
     check(table.concat(env.calls, "; "):find("ShowTUIFeedback Push 2: theme", 1, true), id .. ": shown on the MPC's screen");
@@ -1350,8 +1491,58 @@ test("Setup steps through the themes, Shift+Setup back: lights, display state an
     check(table.concat(env.logs, "\n"):find('@display status "theme":"' .. id .. '"', 1, true), id .. ": theme in the display state");
   end
   env:clearSent();
-  env:cc(CC.shift, 127); env:press(CC.setup); env:cc(CC.shift, 0);
-  equal(paletteRGB(env, PLAY), "FF5A18", "Shift+Setup from studio goes back to artificer, the last");
+  env:cc(CC.shift, 127); env:press(CC.upper); env:cc(CC.shift, 0);
+  equal(paletteRGB(env, PLAY), "FF5A18", "with Shift, from studio back to artificer, the last");
+  noFailures(env);
+end);
+
+test("Setup: a knob to each setting (the theme, auto-zone), named on the display with its value; Setup or Close leaves", function()
+  local env, push2 = start();
+  local function menu() return (env.files[STATE] or ""):match('"menu":(%b{})') or "(no menu)"; end
+  env:press(CC.setup); env:tick();
+  equal(menu(), '{"title":"Setup","hint":"Turn the knob over a setting, or press its button",'
+    .. '"items":["Theme","Auto-zone",null,null,null,null,null,"Close"],"values":["Studio","Side by side",null,null,null,null,null,null]}',
+    "the settings and their values");
+  for col = 0, 7 do
+    equal(light(env, "cc", CC.upper + col), (col <= 1 or col == 7) and GREY or OFF, "upper button " .. (col + 1));
+    equal(light(env, "cc", CC.lower + col), OFF, "lower button " .. (col + 1));
+  end
+  -- The first encoder is the theme: eight of its steps to one theme (it has no clicks).
+  local volume = env.tracks[0].Volume.value;
+  for _ = 1, 7 do env:cc(CC.encoder, 1); end
+  equal(paletteRGB(env, GREEN), "00FF00", "seven steps: still Studio");
+  env:cc(CC.encoder, 1); env:tick();
+  equal(paletteRGB(env, GREEN), "30FFA0", "the eighth: Arc");
+  has(menu(), '"values":["Arc",', "the display has the new value");
+  for _ = 1, 8 do env:cc(CC.encoder, 127); end
+  equal(paletteRGB(env, GREEN), "00FF00", "and back");
+  equal(env.tracks[0].Volume.value, volume, "the encoder did not move the track's volume");
+  -- The second is auto-zone: side by side, stacked, off, and round again. It is saved.
+  env.logs = {};
+  for _ = 1, 8 do env:cc(CC.encoder + 1, 1); end
+  env:tick();
+  has(menu(), '"values":["Studio","Stacked",', "eight steps: stacked");
+  check(logged(env, "@display save autoZone=stacked"), "saved");
+  for _ = 1, 8 do env:cc(CC.encoder + 1, 1); end
+  env:tick();
+  has(menu(), '"values":["Studio","Off",', "then off");
+  env:press(CC.upper + 1); env:tick();
+  has(menu(), '"values":["Studio","Side by side",', "its button steps too, round to side by side");
+  -- The other encoders do nothing here. (The Swing encoder is still the MPC's swing.)
+  env.calls = {};
+  for _ = 1, 16 do env:cc(CC.encoder + 2, 1); env:cc(CC.encoder + 4, 1); end
+  equal(callsText(env), "", "an encoder without a setting changes nothing");
+  -- Setup again, or Close, leaves; the settings stay.
+  env:press(CC.setup); env:tick();
+  equal(menu(), "(no menu)", "Setup again closes the page");
+  equal(light(env, "cc", CC.setup), GREY, "and its light is as before");
+  env:press(CC.setup); env:press(CC.upper + 7); env:tick();
+  equal(menu(), "(no menu)", "so does Close");
+  env:cc(CC.encoder, 1);
+  check(env.tracks[0].Volume.value ~= volume, "the encoders are the mixer's again");
+  -- A previewPad line left in settings.txt from 2026-12-13 is ignored, without a word.
+  env = start({ settings = "previewPad = h16" });
+  check(not logged(env, "previewPad"), "not named in the journal");
   noFailures(env);
 end);
 
@@ -1360,7 +1551,7 @@ test("every theme: twenty-one of them, distinct lights, mute / solo / record / p
   local seen, count, key = {}, 0, nil;
   repeat
     env:clearSent();
-    env:press(CC.setup);
+    nextTheme(env);
     key = "";
     local rgb = {};
     for index = GREY, PLAY do rgb[index] = paletteRGB(env, index); key = key .. rgb[index]; end
@@ -1389,7 +1580,6 @@ end);
 -- The MPC keys -------------------------------------------------------------------------------
 
 local function light(env, cc) local _, colour = env:lastSent("cc", cc); return colour; end
-local function callsText(env) return table.concat(env.calls, "; "); end
 
 test("Shift+Browse, Mix, Clip, Device and Master show the MPC's screens; the one shown is lit", function()
   local env = start();
@@ -1415,6 +1605,42 @@ test("Shift+Browse, Mix, Clip, Device and Master show the MPC's screens; the one
   goes(CC.masterKey, false, "Main Mode", "Master");
   env.mpc.engineMode.CurrentMode.value = "Browser";       -- changed on the MPC itself
   equal(light(env, CC.browse), WHITE, "Browse follows the MPC's screen");
+  noFailures(env);
+end);
+
+test("Master is home: the MPC's Main screen, Session on the pads, and every page of the Push's own closed", function()
+  local env = start({ keyboard = 0 });
+  local function page() return (env.files[STATE] or ""):match('"page":"(%a+)"'); end
+  -- From Note mode with the scale page open and the keyboard on the display.
+  env:press(CC.note);
+  env:cc(CC.shift, 127); env:press(CC.note); env:cc(CC.shift, 0);
+  env:press(CC.scale); env:tick();
+  equal(page(), "scale", "the scale page is open");
+  env.mpc.engineMode.CurrentMode.value = "Track Mixer";
+  env.calls = {};
+  env:press(CC.masterKey); env:tick();
+  equal(env.mpc.engineMode.CurrentMode.value, "Main Mode", "the MPC shows Main");
+  equal(page(), "mix", "the display is the mixer: neither the scale page nor the keyboard");
+  has(env.files[STATE], '"pads":"clip"', "the pads are Session");
+  equal(env.routes["note:0:36"].target, "script", "and launch clips again");
+  local _, colour = env:lastSent("cc", CC.session);
+  equal(colour, WHITE, "Session is the lit pad mode");
+  _, colour = env:lastSent("cc", CC.scale);
+  equal(colour, GREY, "Scale is not bright any more");
+  env:press(CC.scale); env:press(CC.scale); env:tick();
+  equal(page(), "mix", "the keyboard does not come back after the scale page");
+  -- From a menu (Browse), in the drum layout.
+  env.mpc.tracks.currentTrack.Type.value = "Drum";
+  env:press(CC.note); env:press(CC.browse); env:tick();
+  equal(page(), "menu", "Browse is open");
+  env:press(CC.masterKey); env:tick();
+  equal(page(), "mix", "Master closes it");
+  has(env.files[STATE], '"pads":"clip"', "and the pads are Session");
+  equal(env:countRoutes("pad"), 0, "no pad is left on the MPC's pads");
+  -- Already home: nothing changes but the MPC's screen is asked for.
+  env.calls = {};
+  env:press(CC.masterKey);
+  equal(callsText(env), "RequestModeChange Main Mode", "at home, Master only shows the MPC's Main screen");
   noFailures(env);
 end);
 
@@ -1689,8 +1915,8 @@ test("Add Track, Plugin: a list of the MPC's instruments on the Push, then the p
   env:press(CC.upper + 2);
   equal(callsText(env), "CreatePluginTrack", "the track is made, and nothing else is touched on the MPC");
   equal(light(env, CC.addTrack), WHITE, "Add Track stays bright");
-  equal(menuState(env), PLUGIN_PAGE .. '["","","Bassline","Electric","Fabric"],"at":2}}',
-        "the display lists the instruments the helper found, by name, from the first");
+  equal(menuState(env), PLUGIN_PAGE .. '["Bassline","Electric","Fabric","Hype","Odyssey"],"at":2}}',
+        "the display lists the instruments the helper found, by name, at the new track's: the MPC's default (Fabric)");
   check(not menuState(env):find('"mirror"', 1, true), "nothing is read off the MPC's screen");
   equal(env.mpc.engineMode.CurrentPopup.value, "No Popup", "no window is opened on the MPC");
   for col = 0, 7 do
@@ -1702,6 +1928,8 @@ test("Add Track, Plugin: a list of the MPC's instruments on the Push, then the p
 
   -- The Swing encoder, the arrows, Previous and Next, and the eight encoders move through it.
   env.calls = {};
+  env:cc(CC.swing, 127); env:cc(CC.swing, 127);
+  check(menuState(env):find('"rows":["","","Bassline","Electric","Fabric"]', 1, true), "two Swing clicks back: the first: " .. menuState(env));
   env:cc(CC.swing, 1);
   check(menuState(env):find('"rows":["","Bassline","Electric","Fabric","Hype"]', 1, true), "a Swing click is a step down: " .. menuState(env));
   env:cc(CC.swing, 127); env:cc(CC.swing, 127);
@@ -1731,14 +1959,14 @@ test("Add Track, Plugin: a list of the MPC's instruments on the Push, then the p
   equal(callsText(env), "Load " .. HYPE, "Select loads the chosen plugin's first preset file");
   equal(env.plugin, "Hype", "the plugin chosen is the track's");
   equal(menuState(env), '{"title":"Preset","hint":"track0","items":["Previous","Next",null,null,null,null,"Plugin","Done"],'
-        .. '"side":["Swing knob","or arrows"],"list":{"rows":["","","Awakening","Melancholy Octaves","Glass"],"at":2}}',
+        .. '"side":["Swing knob","or arrows"],"list":{"rows":["","","Almighty","Melancholy Octaves","Glass"],"at":2}}',
         "the display lists the presets around the chosen one");
   env:tick();
   equal(env.timerMs, 300, "the script keeps looking at which preset the MPC has");
   env.calls = {};
   env:cc(CC.swing, 1);
   equal(callsText(env), "NextPluginPreset", "a Swing click is the next preset");
-  check(menuState(env):find('"rows":["","Awakening","Melancholy Octaves","Glass","Low Tide"]', 1, true), "the list moves: " .. menuState(env));
+  check(menuState(env):find('"rows":["","Almighty","Melancholy Octaves","Glass","Low Tide"]', 1, true), "the list moves: " .. menuState(env));
   env:press(CC.upper + 1); env:press(47); env:cc(CC.encoder, 8);
   equal(env.mpc.tracks.currentTrack.PluginPresetName.value, "Brass", "Next, the Down arrow and an encoder step on");
   check(menuState(env):find('"rows":["Glass","Low Tide","Brass","",""]', 1, true), "nothing is listed past the last preset: " .. menuState(env));
@@ -1747,7 +1975,7 @@ test("Add Track, Plugin: a list of the MPC's instruments on the Push, then the p
   -- A preset changed on the MPC itself is followed.
   env.mpc.tracks.currentTrack.SetPluginPresetIndex(0);
   env:tick();
-  check(menuState(env):find('"rows":["","","Awakening",', 1, true), "the list follows the MPC: " .. menuState(env));
+  check(menuState(env):find('"rows":["","","Almighty",', 1, true), "the list follows the MPC: " .. menuState(env));
 
   -- Plugin: back to the list, which opens at the plugin chosen last. Close leaves it all as it is.
   env.calls = {};
@@ -1808,6 +2036,66 @@ test("Add Device: the plugin and preset of the current plugin track; the MPC's S
   env:press(CC.addDevice);
   equal(callsText(env), "sounds.Press", "on any other track it is the MPC's Sounds button");
   equal(env.strayPresses, 0, "no dial turn or F key was sent to the MPC");
+  noFailures(env);
+end);
+
+test("the list of plugins opens at the track's own plugin: on a new track, the MPC's default", function()
+  -- The MPC's default plugin is Electric: a new plugin track has its presets.
+  local env = start();
+  env.presets = { "Ballad EP", "Glass", "Low Tide" };
+  env:press(CC.addTrack); env:press(CC.upper + 2);
+  check(menuState(env):find('"rows":["","Bassline","Electric","Fabric","Hype"]', 1, true), "at Electric: " .. menuState(env));
+  for _ = 1, 3 do env:tick(); end
+  equal(env.timerMs, nil, "found at once: nothing to keep looking at");
+  env:press(CC.upper + 6);
+
+  -- Add Device on a track whose plugin is Hype: at Hype, though Electric was not chosen there.
+  env.presets = { "Almighty", "Glass" };
+  env:press(CC.addDevice);
+  check(menuState(env):find('"rows":["Electric","Fabric","Hype","Odyssey",""]', 1, true), "at Hype: " .. menuState(env));
+  env:press(CC.addDevice);
+
+  -- A plugin the list doesn't have: at the plugin chosen last (Hype, here), else the first.
+  env.presets = { "Something Else" };
+  env:press(CC.addDevice);
+  check(menuState(env):find('"rows":["","","Bassline","Electric","Fabric"]', 1, true), "at the first: " .. menuState(env));
+  env:press(CC.addDevice);
+  for _ = 1, 10 do env:tick(); end
+  equal(env.timerMs, nil, "it stops looking after a while");
+
+  -- The MPC names the new track's presets a moment late: the list moves there when it does.
+  env = start();
+  env.presetsLate = true;
+  env:press(CC.addTrack); env:press(CC.upper + 2);
+  check(menuState(env):find('"rows":["","","Bassline","Electric","Fabric"]', 1, true), "at the first meanwhile: " .. menuState(env));
+  env:tick();
+  equal(env.timerMs, 300, "and it keeps looking");
+  env.presetsHidden = false;
+  env:tick();
+  check(menuState(env):find('"rows":["Bassline","Electric","Fabric","Hype","Odyssey"]', 1, true), "then at Fabric: " .. menuState(env));
+  for _ = 1, 3 do env:tick(); end
+  equal(env.timerMs, nil, "and stops looking");
+  env:press(CC.upper + 6);
+  -- Moved by hand before the names come: it stays where it was moved to.
+  env:press(CC.addTrack); env:press(CC.upper + 2);
+  env:cc(CC.swing, 1);
+  env.presetsHidden = false;
+  for _ = 1, 3 do env:tick(); end
+  check(menuState(env):find('"rows":["","Bassline","Electric","Fabric","Hype"]', 1, true), "at Electric, where it was moved: " .. menuState(env));
+  env:press(CC.upper + 6);
+
+  -- Two plugins whose first presets are named alike: no telling which, so the first.
+  env = start({ pluginFile = [[return {
+    { name = "One", maker = "", path = "/synths/Synths/A - MPC - One/Presets/000-Init.xpl" },
+    { name = "Two", maker = "", path = "/synths/Synths/A - MPC - Two/Presets/0000-Init.xpl" },
+    { name = "Three", maker = "", path = "/synths/Synths/A - MPC - Three/Presets/000-Pad.xpl" } }]] });
+  env.presets = { "Init" };
+  env:press(CC.addDevice);
+  check(menuState(env):find('"rows":["","","One","Two","Three"]', 1, true), "at the first: " .. menuState(env));
+  env:press(CC.addDevice);
+  env.presets = { "Pad" };
+  env:press(CC.addDevice);
+  check(menuState(env):find('"rows":["One","Two","Three","",""]', 1, true), "a name only one has: there: " .. menuState(env));
   noFailures(env);
 end);
 
@@ -1893,10 +2181,15 @@ end
 -- tick and the answer is read at the next.
 local function browsed(env)
   for _ = 1, 4 do env:tick(); end
-  return (env.files[STATE] or ""):match('"menu":(%b{})') or "(no menu)";
+  local menu = (env.files[STATE] or ""):match('"menu":(%b{})') or "(no menu)";
+  -- On a drum track the margin also names the pad a sample goes to: kept apart, in env.browseTarget.
+  env.browseTarget = menu:match('"side":%["Swing knob","or arrows","","Loads to","pad (%w+)"%]');
+  return (menu:gsub('"side":%["Swing knob","or arrows","","Loads to","pad %w+"%]', '"side":["Swing knob","or arrows"]'));
 end
-local function browsePage(hint, select, rows, at, preview)
-  return '{"title":"Browse","hint":"' .. hint .. '","items":["Folder up","Previous","Next",null,"' .. (preview or "Preview off") .. '",null,"Close",'
+-- (On a sample the sixth button is Load to zone: `zone` is its label, "To zone 1" unless given.)
+local function browsePage(hint, select, rows, at, preview, zone)
+  local toZone = (zone ~= false and (select == "Load" or select == "Keep")) and '"' .. (zone or "To zone 1") .. '"' or "null";
+  return '{"title":"Browse","hint":"' .. hint .. '","items":["Folder up","Previous","Next",null,"' .. (preview or "Preview off") .. '",' .. toZone .. ',"Close",'
       .. (select and '"' .. select .. '"' or "null") .. '],"side":["Swing knob","or arrows"],"list":{"rows":' .. rows .. ',"at":' .. (at or 2) .. "}}";
 end
 
@@ -1916,7 +2209,8 @@ test("Browse: the MPC's folders as a list of the Push's own; Open goes into one,
   equal(env.timerMs, nil, "with the answer there, nothing is left running");
   for col = 0, 7 do
     equal(light(env, CC.upper + col), (col < 3 or col == 4 or col > 5) and GREY or OFF, "upper button " .. (col + 1));
-    equal(light(env, CC.lower + col), OFF, "lower button " .. (col + 1));
+    -- the lower row: the four zones of Load to zone, the chosen one bright
+    equal(light(env, CC.lower + col), (col == 0 and WHITE) or (col < 4 and GREY) or OFF, "lower button " .. (col + 1));
   end
 
   -- The Swing encoder, Down / Up, Next / Previous and the eight encoders step through the names.
@@ -1941,10 +2235,7 @@ test("Browse: the MPC's folders as a list of the Push's own; Open goes into one,
   equal(browsed(env), browsePage("Kits", "Open", '["","","Old/","Snare.WAV","Trap.xtd"]'), "Right arrow: into Kits");
   env:cc(CC.swing, 1);
   equal(browsed(env), browsePage("Kits", "Load", '["","Old/","Snare.WAV","Trap.xtd",""]'), "a sample: the button loads");
-  equal(arrows(env), "on off on on", "a file in the middle of a folder: Left goes up a folder, Right has nothing to open");
-  env.calls = {};
-  env:press(CC.right);
-  equal(callsText(env), "", "the Right arrow loads nothing");
+  equal(arrows(env), "on on on on", "a sample in the middle of a folder: Left goes up a folder, Right plays it (see Preview)");
   -- Load: the file goes to the MPC, which says so itself for a sample; the page stays.
   env:press(CC.upper + 7);
   equal(callsText(env), "Load /media/Card/Kits/Snare.WAV", "the sample is loaded, and nothing else is done");
@@ -1985,7 +2276,7 @@ test("Browse: the MPC's folders as a list of the Push's own; Open goes into one,
   check(logged(env, "push2: buttons: Browse: the MPC did not load /media/Card/missing.wav"), "the journal names the file");
   -- A preset goes onto a plugin track only.
   env:cc(CC.swing, -2); env:press(CC.upper + 7);
-  equal(browsed(env), browsePage("Synths", "Load", '["","","Lead.xpl","",""]'), "a preset");
+  equal(browsed(env), browsePage("Synths", "Load", '["","","Lead.xpl","",""]', nil, nil, false), "a preset: no Load to zone");
   env.mpc.tracks.currentTrack.Type.value = "Drum";
   env.calls = {};
   env:press(CC.upper + 7);
@@ -2004,7 +2295,7 @@ test("Browse: the MPC's folders as a list of the Push's own; Open goes into one,
   check(not env.files[STATE]:find('"browse"', 1, true), "and nothing is asked of the helper any more");
   env.calls = {};
   env:press(CC.browse);
-  equal(browsed(env), browsePage("Synths", "Load", '["","","Lead.xpl","",""]'), "again: the folder it showed last");
+  equal(browsed(env), browsePage("Synths", "Load", '["","","Lead.xpl","",""]', nil, nil, false), "again: the folder it showed last");
   env:press(CC.browse);
   equal(browsed(env), "(no menu)", "the Browse key closes its page");
   env:press(CC.browse); env:press(CC.scale);
@@ -2025,167 +2316,522 @@ local function browseToSnare(env)
   env:cc(CC.swing, 1);
 end
 
-test("Browse, Preview: a sample is loaded onto the pad hit last, the pad is pressed, and moving on undoes it", function()
+-- Run the timer until nothing is left on it (a load to a zone takes a dozen steps).
+local function settle(env)
+  for _ = 1, 200 do                 -- (the Browse page keeps the timer going on a drum track)
+    if not env:tick() then return; end
+  end
+end
+local function cornersText(env, pad)
+  local out = {};
+  for layer, corners in ipairs(env:cornersOf(pad)) do
+    local row = "";
+    for corner = 1, 4 do row = row .. (corners[corner] and "x" or "."); end
+    out[layer] = row;
+  end
+  return table.concat(out, " ");
+end
+local function feedbacks(env)
+  local out = {};
+  for _, call in ipairs(env.calls) do
+    local text = call:match("^ShowTUIFeedback Push 2: (.*)");
+    if text then out[#out + 1] = text; end
+  end
+  return table.concat(out, " | ");
+end
+
+test("Browse, Load to zone: the sample goes into the zone's layer of the pad hit last, and the pad's zones follow its samples", function()
   local env = start({ lastHit = 6 });
   env.mpc.tracks.currentTrack.Type.value = "Drum";
-  env.samples["Old Kick"], env.padSample[6] = true, "Old Kick";       -- what the pad plays now
-  env:press(CC.browse); browsed(env);
-  equal(light(env, CC.upper + 4), GREY, "the Preview button is there, and off");
-  env.calls = {};
-  env:press(CC.upper + 4);
-  equal(light(env, CC.upper + 4), WHITE, "pressed: bright");
-  equal(callsText(env), "ShowTUIFeedback Push 2: preview on: a sample plays on the pad hit last", "said on the MPC's screen; a folder is not played");
-  equal(browsed(env), browsePage("Places", "Open", '["","","Internal/","Card/",""]', 2, "Preview on"), "and on the display");
-  env:cc(CC.swing, 1); env:press(CC.upper + 7); browsed(env);
-  env:press(CC.upper + 7); browsed(env);
-  equal(callsText(env):match("Load") or "", "", "folders are opened, nothing is loaded");
+  env.samples["Old Kick"], env.padSample[6] = true, "Old Kick";       -- the pad has a sample, in layer 1
+  browseToSnare(env);
+  equal(browsed(env), browsePage("Kits", "Load", '["","Old/","Snare.WAV","Trap.xtd",""]'), "on a sample the sixth button is Load to zone");
+  equal(light(env, CC.upper + 5), GREY, "and it is lit");
+  -- The lower buttons choose the zone.
+  env:press(CC.lower + 1);
+  equal(light(env, CC.lower) .. " " .. light(env, CC.lower + 1), GREY .. " " .. WHITE, "lower button 2: zone 2 is the bright one");
+  equal(browsed(env), browsePage("Kits", "Load", '["","Old/","Snare.WAV","Trap.xtd",""]', 2, nil, "To zone 2"), "and the button says so");
+  equal(env:press(CC.lower + 5), "script", "a lower button without a zone does nothing");
 
-  -- The list comes to rest on a sample: a moment later it is on the pad and the pad is pressed.
   env.calls = {};
-  env:cc(CC.swing, 1);
-  equal(callsText(env), "", "nothing at once: the list may still be moving");
-  env:tick();
-  equal(callsText(env), "", "nor 25 ms later");
-  env:tick();
-  equal(callsText(env), "Load /media/Card/Kits/Snare.WAV; pads.Press 6 0.8", "after a third of a second: loaded, and pad 6 pressed");
-  equal(env.padSample[6], "Snare", "the sample is on the pad");
-  check(logged(env, "push2: browse: preview of /media/Card/Kits/Snare.WAV on pad A06"), "the journal says so");
-  equal(browsed(env), browsePage("Kits", "Keep", '["","Old/","Snare.WAV","Trap.xtd",""]', 2, "Preview on"), "the last button keeps it");
-  check(callsText(env):find("pads.Release 6", 1, true), "the pad is let go after a while: " .. callsText(env));
+  env:press(CC.upper + 5);
+  equal(callsText(env), "AddSample /media/Card/Kits/Snare.WAV; RequestModeChange Track Edit", "at once: the sample joins the project, and Track Edit is shown; nothing is said yet");
+  settle(env);
+  equal(env:layerOf(6, 2), "Snare", "the sample is in layer 2 of the pad");
+  equal(env:layerOf(6, 1), "Old Kick", "layer 1 is as it was");
+  -- (Corners as the helper reads them, a layer at a time: top left, top right, bottom left,
+  -- bottom right. Zone 1 is the bottom left, 2 the bottom right, 3 the top left, 4 the top right.)
+  equal(cornersText(env, 6), "x.x. .x.x .... ....", "two samples side by side: layer 1 the left half, layer 2 the right, the rest none");
+  equal(env.mpc.engineMode.CurrentMode.value, "Main Mode", "the MPC's screen is back where it was");
+  equal(feedbacks(env), "Pad A06: 2 zones, side by side | Loaded Snare to Pad A06 Zone 2", "both are said, when it is done");
+  check(logged(env, "push2: browse: loaded /media/Card/Kits/Snare.WAV to pad A06 zone 2, and made the pad 2 zones, side by side"), "and the journal has it");
+  equal(env.strayTaps .. " " .. env.strayPresses, "0 0", "no tap or press went anywhere else");
+  -- The dial went by the places between "None" and the sample in the MPC's list: Old Kick, Snare.
+  check(callsText(env):find("MouseDown 170 388; MouseUp 170 388", 1, true), "layer 2's SAMPLE field was tapped: " .. callsText(env));
+  check(callsText(env):find("dataDial.Twist 2", 1, true), "and the dial turned two places: " .. callsText(env));
+  -- It moves on to the next zone.
+  equal(light(env, CC.lower + 1) .. " " .. light(env, CC.lower + 2), GREY .. " " .. WHITE, "zone 3 is next");
+  equal(browsed(env), browsePage("Kits", "Load", '["","Old/","Snare.WAV","Trap.xtd",""]', 2, nil, "To zone 3"), "on the button too");
 
-  -- Moving on takes it back: the pad plays what it did, and the MPC (stopped) is silenced.
+  -- Again, to zone 3: the sample is in the project already. Three samples: each on its own
+  -- zone, and zone 4, which has none, plays the first.
   env.calls = {};
-  env:cc(CC.swing, 1);
-  equal(callsText(env), "Undo; stop.DoublePress", "undone at once, and what still rings is stopped");
-  equal(env.padSample[6], "Old Kick", "the pad has its own sample again");
-  check(env.samples["Old Kick"] and not env.samples["Snare"], "and so has the project");
-  browsed(env);
-  equal(callsText(env), "Undo; stop.DoublePress", "a track file is not previewed");
-
-  -- Back on the sample, and the last button: it stays on the pad. Nothing is loaded twice.
-  env:cc(CC.swing, -1); browsed(env);
+  env:press(CC.upper + 5);
+  settle(env);
+  equal(env:layerOf(6, 3), "Snare", "layer 3 has it too");
+  check(not callsText(env):find("AddSample", 1, true), "not added a second time");
+  equal(cornersText(env, 6), ".xx. ...x x... ....", "layer 1 on zones 1 and 4, layer 2 on 2, layer 3 on 3");
+  equal(feedbacks(env), "Pad A06: 4 zones | Loaded Snare to Pad A06 Zone 3", "said");
+  -- Zone 4: four samples, each on its own zone. And there it stays.
   env.calls = {};
-  env:press(CC.upper + 7);
-  equal(callsText(env), "ShowTUIFeedback Push 2: Snare: kept on pad A06", "Keep: said, nothing more is asked of the MPC");
-  equal(env.padSample[6], "Snare", "it is on the pad");
+  env:press(CC.upper + 5); settle(env);
+  equal(env:layerOf(6, 4), "Snare", "layer 4");
+  equal(cornersText(env, 6), "..x. ...x x... .x..", "each layer on its own zone");
+  equal(feedbacks(env), "Pad A06: 4 zones | Loaded Snare to Pad A06 Zone 4", "said");
+  equal(light(env, CC.lower + 3), WHITE, "zone 4 stays the chosen one");
+  -- A layer that has the sample already: nothing is turned.
   env.calls = {};
-  env:cc(CC.swing, -1); browsed(env);
-  equal(callsText(env), "stop.DoublePress", "moving on does not undo what was kept");
-  equal(env.padSample[6], "Snare", "still there");
-
-  -- A sample the project has already is never previewed: undoing its load would take it off
-  -- the pads that play it.
-  env.calls = {};
-  env:cc(CC.swing, 1); browsed(env);
-  equal(callsText(env), "ShowTUIFeedback Push 2: Preview: Snare is in the project already", "said, and not loaded");
-  env:cc(CC.swing, 1); env:cc(CC.swing, -1); browsed(env);
-  equal(callsText(env), "ShowTUIFeedback Push 2: Preview: Snare is in the project already", "said once, not at every visit");
-  -- The last button loads it all the same, as without Preview.
-  env.calls = {};
-  env:press(CC.upper + 7);
-  equal(callsText(env), "Load /media/Card/Kits/Snare.WAV", "Load is still a load");
+  env:press(CC.upper + 5); settle(env);
+  check(not callsText(env):find("dataDial", 1, true), "the dial is left alone: " .. callsText(env));
+  check(not callsText(env):find("MouseDown 4", 1, true), "the zones are as they should be: no corner is tapped: " .. callsText(env));
+  equal(feedbacks(env), "Loaded Snare to Pad A06 Zone 4", "and it is said all the same");
   noFailures(env);
 end);
 
-test("Browse, Preview: what is left alone, and what ends a preview", function()
-  -- Something else was done on the MPC after the preview: its load is not undone.
-  local env, push2 = start({ lastHit = 2 });
+test("Browse, Load to zone, auto-zone: one sample on all zones; two stacked by Setup; off is a zone to each layer", function()
+  local function loadTo(env, z)
+    env:press(CC.lower + z - 1);
+    env.calls = {};
+    env:press(CC.upper + 5); settle(env);
+  end
+  -- The first sample on an empty pad: all four zones; the empty layers on none.
+  local env = start({ lastHit = 3 });
   env.mpc.tracks.currentTrack.Type.value = "Drum";
-  env:press(CC.browse); browsed(env);
-  env:press(CC.upper + 4);
-  env:cc(CC.swing, 1); env:press(CC.upper + 7); browsed(env);
-  env:press(CC.upper + 7); browsed(env);
+  browseToSnare(env); browsed(env);
+  loadTo(env, 1);
+  equal(cornersText(env, 3), "xxxx .... .... ....", "one sample: every zone plays it");
+  equal(feedbacks(env), "Pad A03: one sample on all zones | Loaded Snare to Pad A03 Zone 1", "said");
+  -- The order goes by the layers: a second in layer 3 still takes the right half.
+  loadTo(env, 3);
+  equal(cornersText(env, 3), "x.x. .... .x.x ....", "layer 1 left, layer 3 right");
+
+  -- Stacked, from settings.txt: the first on the bottom half, the second on the top.
+  env = start({ lastHit = 3, settings = "autoZone = stacked\n" });
+  env.mpc.tracks.currentTrack.Type.value = "Drum";
+  check(logged(env, ", auto-zone stacked"), "the settings line says so");
+  browseToSnare(env); browsed(env);
+  loadTo(env, 1); loadTo(env, 2);
+  equal(cornersText(env, 3), "..xx xx.. .... ....", "layer 1 bottom, layer 2 top");
+  equal(feedbacks(env), "Pad A03: 2 zones, stacked | Loaded Snare to Pad A03 Zone 2", "said");
+
+  -- Off: each layer on its own zone only, whatever it has, as before there was auto-zone.
+  env = start({ lastHit = 3, settings = "autoZone = off\n" });
+  env.mpc.tracks.currentTrack.Type.value = "Drum";
+  browseToSnare(env); browsed(env);
+  loadTo(env, 1);
+  equal(cornersText(env, 3), "..x. ...x x... .x..", "a zone to each layer");
+  equal(feedbacks(env), "Pad A03: changed to multizone | Loaded Snare to Pad A03 Zone 1", "said as before");
+
+  -- A value settings.txt can't have: side by side, and named.
+  env = start({ settings = "autoZone = diagonal\n" });
+  check(logged(env, "autoZone must be sides, stacked, off"), "named in the journal");
+  noFailures(env);
+end);
+
+test("Browse, Load to zone: the zone follows the zone hit last in the zones layout", function()
+  local env = start({ lastHit = 6 });
+  env.mpc.tracks.currentTrack.Type.value = "Drum";
+  env:press(CC.note); env:press(CC.layout);          -- drum pads, then pad zones
+  env.padFile = { 13, 7 };                           -- the helper heard Push pad 13: column 5, row 1, the top right of its block
+  browseToSnare(env); browsed(env);
+  equal(light(env, CC.lower + 3), WHITE, "the top right zone of a pad is zone 4");
+  env:press(CC.lower + 1);                           -- chosen by hand
+  env:cc(CC.swing, 1); env:cc(CC.swing, -1); browsed(env);
+  equal(light(env, CC.lower + 1), WHITE, "the same hit is not followed twice");
+  env.padFile = { 0, 8 };                            -- another hit: the bottom left of a block
+  env:cc(CC.swing, 1); env:cc(CC.swing, -1); browsed(env);
+  equal(light(env, CC.lower), WHITE, "a new hit is: zone 1");
+  -- Outside the zones layout a hit says nothing about zones.
+  env:press(CC.session);
+  env.padFile = { 9, 9 };
+  env:cc(CC.swing, 1); env:cc(CC.swing, -1); browsed(env);
+  equal(light(env, CC.lower), WHITE, "in Session the zone stays");
+  noFailures(env);
+end);
+
+test("Browse, Load to zone: please wait. A box on the display, and the Push takes no presses or pad hits until it is done", function()
+  local env = start({ lastHit = 6 });
+  env.mpc.tracks.currentTrack.Type.value = "Drum";
+  env:press(CC.note);                                -- the drum layout: the pads play the MPC's
+  equal(env.routes["note:0:36"].target, "pad", "a drum pad plays the MPC's pad");
+  browseToSnare(env); browsed(env);
+  env:press(CC.upper + 5);
+  env:tick();
+  has(env.files[STATE], '"wait":{"title":"Loading to zone 1","text":"Opening Track Edit', "the display says to wait, and what is being done");
+  equal(env.routes["note:0:36"].target, "script", "the drum pads are taken back for the time of the load");
+  -- Presses, encoder turns and pad hits are ignored meanwhile.
+  local menu = (env.files[STATE] or ""):match('"list":(%b{})');
+  env.calls = {};
+  env:cc(CC.swing, 1); env:press(CC.lower + 2); env:press(CC.session); env:press(CC.upper + 7); env:note(36, 100);
+  env:cc(CC.encoder, 5);
+  equal(callsText(env), "", "nothing is done for them");
+  env:tick();
+  equal((env.files[STATE] or ""):match('"list":(%b{})'), menu, "the list has not moved");
+  has(env.files[STATE], '"pads":"drum"', "the pad mode is as it was");
+  -- The box follows the steps, and goes when it is done.
+  local said = {};
+  for _ = 1, 200 do
+    local text = (env.files[STATE] or ""):match('"wait":{"title":"[^"]*","text":"([^·"]*)');
+    if text and said[#said] ~= text then said[#said + 1] = text; end
+    if not env:tick() then break; end
+  end
+  check(#said >= 3, "the steps are shown: " .. table.concat(said, " / "));
+  check(not (env.files[STATE] or ""):find('"wait":', 1, true), "the box is gone");
+  equal(env.routes["note:0:36"].target, "pad", "the drum pads play the MPC's pads again");
+  equal(env:layerOf(6, 1), "Snare", "and the load was done");
   env:cc(CC.swing, 1); browsed(env);
-  equal(env.padSample[2], "Snare", "previewed on pad 2");
-  env:did();
-  env.calls = {};
-  env:cc(CC.swing, 1);
-  equal(callsText(env), "ShowTUIFeedback Push 2: Snare stays on pad A02: Undo takes it off; stop.DoublePress", "not undone, and said");
-  equal(env.padSample[2], "Snare", "it stays");
-  check(logged(env, "push2: browse: the preview of /media/Card/Kits/Snare.WAV stays on pad A02"), "the journal says so");
-
-  -- Undone on the MPC itself meanwhile: there is nothing left to take back.
-  env = start({ lastHit = 2 });
+  check((env.files[STATE] or ""):find('"Trap.xtd"', 1, true), "the list moves again");
+  -- A load that fails takes the box away too.
+  env = start({ lastHit = 6 });
   env.mpc.tracks.currentTrack.Type.value = "Drum";
-  browseToSnare(env); env:press(CC.upper + 4); browsed(env);
-  equal(env.padSample[2], "Snare", "previewed");
-  env.mpc.commandManager.Undo();
-  env.calls = {};
-  env:cc(CC.swing, 1);
-  equal(callsText(env), "stop.DoublePress", "no second undo, and nothing said");
+  browseToSnare(env); browsed(env);
+  env:press(CC.upper + 5); env:tick(); env:tick();
+  env.lastHit = 9;                                   -- a pad hit on the MPC itself
+  settle(env);
+  check(not (env.files[STATE] or ""):find('"wait":', 1, true), "no box after a failure");
+  env:cc(CC.swing, 1); browsed(env);
+  check((env.files[STATE] or ""):find('"Trap.xtd"', 1, true), "and the Push takes presses again");
+  noFailures(env);
+end);
 
-  -- While the MPC plays, what rings is left to ring: Stop would stop the sequence.
-  env = start({ lastHit = 2 });
-  env.mpc.tracks.currentTrack.Type.value = "Drum";
-  browseToSnare(env); env:press(CC.upper + 4); browsed(env);
-  env.mpc.sequencer.Playing.value = true;
-  env.calls = {};
-  env:cc(CC.swing, 1);
-  equal(callsText(env), "Undo", "undone, Stop not pressed");
-  env.mpc.sequencer.Playing.value = false;
-
-  -- Not on another kind of track, not while recording, not under a window, not before a pad was hit.
-  for why, set in pairs({
-    ["needs a drum track (it plays on a pad)"] = function(e) e.mpc.tracks.currentTrack.Type.value = "Plugin"; end,
-    ["not while recording"] = function(e) e.mpc.sequencer.OverdubState.value = 1; end,
-    ["close the window on the MPC first"] = function(e) e.mpc.engineMode.CurrentPopup.value = "Save Project"; end,
-    ["hit a pad first: the sample plays on it"] = function(e) e.lastHit = 0; end }) do
-    env = start({ lastHit = 2 });
+test("Browse, Load to zone: what stops it, and what it leaves behind", function()
+  local function ready(options)
+    local env = start(options or { lastHit = 2 });
     env.mpc.tracks.currentTrack.Type.value = "Drum";
-    set(env);
     browseToSnare(env); browsed(env);
     env.calls = {};
-    env:press(CC.upper + 4); browsed(env);
-    equal(callsText(env), "ShowTUIFeedback Push 2: preview on: a sample plays on the pad hit last; ShowTUIFeedback Push 2: Preview: " .. why, why);
-    equal(next(env.samples), nil, why .. ": nothing was loaded");
+    return env;
+  end
+  -- Not on another kind of track, under a window, while recording, or before a pad was hit.
+  for why, set in pairs({
+    ["needs a drum track"] = function(e) e.mpc.tracks.currentTrack.Type.value = "Plugin"; end,
+    ["not while recording"] = function(e) e.mpc.sequencer.RecordState.value = 1; end,
+    ["close the window on the MPC first"] = function(e) e.mpc.engineMode.CurrentPopup.value = "Save Project"; end,
+    ["hit a pad first"] = function(e) e.lastHit = 0; end }) do
+    local env = ready();
+    set(env);
+    env:press(CC.upper + 5); settle(env);
+    equal(callsText(env), "ShowTUIFeedback Push 2: Load to zone: " .. why, why);
+    equal(next(env.samples), nil, why .. ": nothing joined the project");
     noFailures(env);
   end
 
-  -- A pad in another bank: loaded there, not pressed (a press goes to the bank that shows).
-  env = start({ lastHit = 19 });
+  -- Another pad is hit while it works: it stops, the sample it added goes out of the project
+  -- again, and the MPC's screen goes back.
+  local env = ready();
+  env:press(CC.upper + 5);
+  env:tick(); env:tick();
+  env.lastHit = 9;
+  settle(env);
+  equal(feedbacks(env), "Load to zone: another pad was hit", "said");
+  equal(next(env.samples), nil, "the sample is out of the project again");
+  equal(env.mpc.engineMode.CurrentMode.value, "Main Mode", "the screen is back");
+  equal(env:layerOf(2, 1), nil, "the pad has nothing");
+  check(logged(env, "push2: browse: to zone 1: /media/Card/Kits/Snare.WAV not loaded: another pad was hit"), "and in the journal");
+  -- A sample that was in the project before is left there.
+  env = ready();
+  env.samples["Snare"] = true;
+  env:press(CC.upper + 5);
+  env:tick(); env:tick();
+  env.mpc.tracks.currentTrack.Name.value = "another track";
+  settle(env);
+  equal(feedbacks(env), "Load to zone: the current track changed", "the track changed");
+  check(env.samples["Snare"] and not callsText(env):find("RemoveSample", 1, true), "its own sample stays");
+  -- A window opens, or the MPC's screen is taken somewhere else.
+  env = ready();
+  env:press(CC.upper + 5); env:tick();
+  env.mpc.engineMode.CurrentPopup.value = "MPC Question";
+  settle(env);
+  equal(feedbacks(env), "Load to zone: a window opened on the MPC", "a window");
+  env = ready();
+  env:press(CC.upper + 5); env:tick();
+  env.mpc.engineMode.CurrentMode.value = "Browser";
+  settle(env);
+  equal(feedbacks(env), "Load to zone: the MPC left its Track Edit screen", "another screen");
+  equal(env.mpc.engineMode.CurrentMode.value, "Main Mode", "it is put back all the same");
+  -- A file the MPC can't read: its own window says so, and nothing is worked.
+  env = ready();
+  env:cc(CC.swing, -1); env:press(CC.upper); browsed(env);           -- up to the card: Kits/, Synths/, kick.wav, missing.wav
+  env:cc(CC.swing, 3); browsed(env);
+  env.calls = {};
+  env:press(CC.upper + 5); settle(env);
+  equal(callsText(env), "AddSample /media/Card/missing.wav; ShowTUIFeedback Push 2: Load to zone: missing.wav did not load", "the MPC's no is passed on");
+
+  -- Taps that a message on the MPC's screen swallows: the corners read back as they were, and
+  -- are tapped again; nothing is taken on trust. (The sample goes in first, then the zones.)
+  local function untilIn(e)
+    for _ = 1, 100 do
+      if e:layerOf(2, 1) == "Snare" then return; end
+      e:tick();
+    end
+  end
+  env = ready();
+  env:press(CC.upper + 5); untilIn(env);
+  env.swallow = 12;
+  settle(env);
+  equal(cornersText(env, 2), "xxxx .... .... ....", "set at the second go");
+  equal(feedbacks(env), "Pad A02: one sample on all zones | Loaded Snare to Pad A02 Zone 1", "and loaded");
+  -- Never set: it gives up, and says which step. The sample is in its layer by then, and stays.
+  env = ready();
+  env:press(CC.upper + 5); untilIn(env);
+  env.swallow = 1000;
+  settle(env);
+  equal(feedbacks(env), "Load to zone: the pad's zones could not be set", "said");
+  equal(env:layerOf(2, 1), "Snare", "the sample stays in its layer");
+  check(env.samples["Snare"], "and in the project");
+  -- The SAMPLE field's tap is swallowed: the dial is put back, the field tapped once more.
+  env = ready();
+  env:cornersOf(2);
+  for layer = 1, 4 do for corner = 1, 4 do env.corners[2][layer][corner] = layer == 1; end end   -- one sample's zones already
+  env.samples["Aaa"] = true;
+  env:press(CC.upper + 5);
+  for _ = 1, 40 do
+    if callsText(env):find("fKey2.Press; fKey2.Press; fKey2.Press", 1, true) then break; end
+    env:tick();
+  end
+  env.swallow = 1;
+  settle(env);
+  equal(env:layerOf(2, 1), "Snare", "in at the second go");
+  check(callsText(env):find("dataDial.Twist 2; dataDial.Twist -2", 1, true), "the first turn was put back: " .. callsText(env));
+  equal(feedbacks(env), "Loaded Snare to Pad A02 Zone 1", "and said");
+
+  -- Without the display helper nobody reads the corners: the sample is put in, the zones are
+  -- left, and the message says so.
+  env = ready();
+  env.zonesFile = false;
+  env:press(CC.upper + 5); settle(env);
+  equal(env:layerOf(2, 1), "Snare", "the sample is in the layer");
+  equal(cornersText(env, 2), "xxxx xxxx xxxx xxxx", "no corner was touched");
+  equal(feedbacks(env), "Loaded Snare to Pad A02 Zone 1 (zones not set: no display helper)", "said");
+  -- The helper can't make out the corners: nothing is tapped, nothing loaded.
+  env = ready();
+  env.zonesFile = 'return { id = 0, failed = "x" }';
+  env:press(CC.upper + 5); settle(env);
+  equal(feedbacks(env), "Loaded Snare to Pad A02 Zone 1 (zones not set: no display helper)", "an answer to another question is no answer");
+
+  -- Unplugging the Push in the middle stops it without a word.
+  env = ready();
+  env:press(CC.upper + 5); env:tick(); env:tick();
+  env.calls = {};
+  env.device.OnUnload();
+  equal(feedbacks(env), "", "nothing is said");
+  check(callsText(env):find("RequestModeChange Main Mode", 1, true), "the screen goes back: " .. callsText(env));
+  equal(next(env.samples), nil, "and the sample goes out again");
+
+  -- Load and Preview keep out of its way.
+  env = ready();
+  env:press(CC.upper + 5);
+  env.calls = {};
+  env:press(CC.upper + 7); env:press(CC.upper + 5);
+  equal(callsText(env), "", "Load and a second Load to zone wait until it is done");
+  settle(env);
+
+  -- An MPC without what it needs has no such buttons.
+  env = start({ without = { "samples.AddSample" } });
   env.mpc.tracks.currentTrack.Type.value = "Drum";
   browseToSnare(env);
-  env.calls = {};
-  env:press(CC.upper + 4); browsed(env);
-  equal(env.padSample[19], "Snare", "on pad B03");
-  check(not callsText(env):find("pads.Press", 1, true), "no pad is pressed: " .. callsText(env));
-  check(callsText(env):find("Preview: it is on pad B03, in another pad bank", 1, true), "and the MPC's screen says where it is");
+  equal(browsed(env), browsePage("Kits", "Load", '["","Old/","Snare.WAV","Trap.xtd",""]', 2, nil, false), "no Load to zone");
+  equal(light(env, CC.lower), OFF, "and no zone buttons");
+  noFailures(env);
+end);
 
-  -- Preview off, Close, the Browse key and unplugging the Push each take the preview back.
-  for name, leave in pairs({ ["Preview off"] = function(e) e:press(CC.upper + 4); end,
-                             Close = function(e) e:press(CC.upper + 6); end,
-                             Browse = function(e) e:press(CC.browse); end,
-                             unplugged = function(e) e.device.OnUnload(); end }) do
-    env = start({ lastHit = 2 });
-    env.mpc.tracks.currentTrack.Type.value = "Drum";
-    browseToSnare(env); env:press(CC.upper + 4); browsed(env);
-    equal(env.padSample[2], "Snare", name .. ": previewed");
-    env.calls = {};
-    leave(env);
-    check(callsText(env):find("Undo; stop.DoublePress", 1, true), name .. ": undone and silenced: " .. callsText(env));
-    equal(env.padSample[2], nil, name .. ": the pad is as it was");
-    env:tick(); env:tick();
-    equal(next(env.samples), nil, name .. ": and nothing is loaded afterwards");
-  end
-
-  -- Preview stays on from one visit of the page to the next, until the Push is plugged in again.
-  env, push2 = start({ lastHit = 2 });
+test("Browse names the pad a sample goes to, and follows a hit", function()
+  local env = start({ lastHit = 6 });
   env.mpc.tracks.currentTrack.Type.value = "Drum";
-  browseToSnare(env); env:press(CC.upper + 4); browsed(env);
-  env:press(CC.upper + 6); browsed(env);
-  env:press(CC.browse);
-  equal(browsed(env), browsePage("Kits", "Open", '["","","Old/","Snare.WAV","Trap.xtd"]', 2, "Preview on"), "Browse again: still on");
-  env:cc(CC.swing, 1); browsed(env);
-  equal(env.padSample[2], "Snare", "and a sample plays again");
-  push2.OnLoad(); env:tick();
-  env:press(CC.browse);
-  equal(light(env, CC.upper + 4), GREY, "after a replug it is off");
+  browseToSnare(env); browsed(env);
+  equal(env.browseTarget, "A06", "the margin says: Loads to pad A06");
+  -- Another pad is hit (on the Push or the MPC): the margin follows within half a second.
+  env.lastHit = 19;
+  env:tick(); env:tick(); browsed(env);
+  equal(env.browseTarget, "B03", "and now B03");
+  equal(env.mpc.controlSurface.pads.CurrentBank.value, 0, "the MPC's pad bank is never moved");
+  -- Not a drum track: no pad is named.
+  env.mpc.tracks.currentTrack.Type.value = "Plugin";
+  env:tick(); env:tick(); browsed(env);
+  equal(env.browseTarget, nil, "no pad named");
+  noFailures(env);
+end);
 
-  -- An MPC without what a preview needs has no such button.
-  env = start({ without = { "controlSurface.pads.LastHitPad" } });
-  env:press(CC.browse); browsed(env);
-  equal(light(env, CC.upper + 4), OFF, "no Preview button");
+-- Where the MPC's Browser stands, as text.
+local function mpcBrowser(env)
+  local b = env.browser;
+  return b.path .. " row " .. tostring(b.sel) .. " " .. (b.play and "play on" or "play off");
+end
+
+test("Browse, Preview: the MPC's own Browser plays each sample, from the Push 2 Preview folder; nothing is loaded", function()
+  local env = start({ lastHit = 6, browserPlay = true });   -- the user keeps the MPC Browser's ▶ on
+  env.mpc.tracks.currentTrack.Type.value = "Drum";
+  browseToSnare(env); browsed(env);
+  equal(env.mpc.engineMode.CurrentMode.value, "Main Mode", "with Preview off the MPC's screen is left alone");
+  env.calls = {};
   env:press(CC.upper + 4);
+  equal(light(env, CC.upper + 4), WHITE, "Preview is bright");
+  settle(env);
+  equal(env.mpc.engineMode.CurrentMode.value, "Browser", "the MPC shows its Browser");
+  equal(mpcBrowser(env), "/nvme/Push 2 Preview row 1 play on", "on the Push 2 Preview folder, its file chosen, ▶ on");
+  equal(table.concat(env.auditionCopies, " | "), "- | /media/Card/Kits/Snare.WAV", "the helper put a silence there, then the sample");
+  equal(table.concat(env.browser.heard, " | "), "/nvme/Push 2 Preview/Push 2 Preview.wav", "and the MPC played it, once");
+  check(not callsText(env):find("Load", 1, true) and next(env.samples) == nil, "nothing is loaded into the project");
+  check(not callsText(env):find("pads.Press", 1, true), "no pad is pressed");
+  check(logged(env, "push2: browse: preview of /media/Card/Kits/Snare.WAV"), "the journal says so");
+  equal(feedbacks(env), "preview on: the MPC's Browser plays each sample", "the only message is Preview's own");
+  equal(browsed(env), browsePage("Kits", "Load", '["","Old/","Snare.WAV","Trap.xtd",""]', 2, "Preview on"), "the last button is Load, as ever");
+
+  -- Moving on stops it; a track file is not played; back on the sample, it plays again.
+  env.calls = {};
+  env:cc(CC.swing, 1); settle(env);
+  equal(callsText(env), "fKey2.Press", "▶ off: what plays stops");
+  equal(#env.browser.heard, 1, "a track file is not played");
+  env:cc(CC.swing, -1); settle(env);
+  equal(#env.browser.heard, 2, "the sample is played again");
+  -- The Right arrow plays it once more.
+  env:press(CC.right); settle(env);
+  equal(#env.browser.heard, 3, "the Right arrow plays it");
+
+  -- Load still loads, onto the pad hit last; To zone works beside Preview.
+  env.calls = {};
+  env:press(CC.upper + 7);
+  equal(callsText(env), "Load /media/Card/Kits/Snare.WAV", "Load");
+  env:press(CC.upper + 5); settle(env);
+  equal(env:layerOf(6, 1), "Snare", "To zone, with Preview on");
+  equal(env.mpc.engineMode.CurrentMode.value, "Browser", "and the MPC's Browser is shown again after it");
+
+  -- Close: ▶ goes back on as the user had it, over a silence (nothing sounds), and the MPC's
+  -- screen goes back to what it showed.
+  env:press(CC.upper + 6); settle(env);
+  equal(env.auditionCopies[#env.auditionCopies], "-", "a silence is put there first");
+  equal(mpcBrowser(env), "/nvme/Push 2 Preview row 1 play on", "▶ is on again");
+  equal(env.mpc.engineMode.CurrentMode.value, "Main Mode", "the MPC shows what it showed");
+  noFailures(env);
+end);
+
+test("Browse, Preview: the MPC's Browser is got ready when Preview goes on, behind a please-wait box; a preview then needs none", function()
+  local env = start({ lastHit = 6 });
+  browseToSnare(env); browsed(env);
+  local function box() return (env.files[STATE] or ""):match('"wait":{"title":"([^"]*)","text":"([^·"]*)'); end
+  env:cc(CC.swing, 1); browsed(env);                 -- on the track file: nothing to play yet
+  env:press(CC.upper + 4); env:tick();
+  local title, line = box();
+  equal(title, "Getting Preview ready", "the box, at once");
+  check(line and line ~= "", "with the step under it: " .. tostring(line));
+  -- Presses wait meanwhile.
+  local list = (env.files[STATE] or ""):match('"list":(%b{})');
+  env:cc(CC.swing, -1); env:press(CC.upper + 7);
+  env:tick();
+  equal((env.files[STATE] or ""):match('"list":(%b{})'), list, "the list doesn't move");
+  -- Ready: the box goes, and the MPC's Browser is on its folder, before any sample is played.
+  local steps = {};
+  for _ = 1, 100 do
+    local _, l = box();
+    if l and steps[#steps] ~= l then steps[#steps + 1] = l; end
+    if not l and #steps > 0 then break; end
+    env:tick();
+  end
+  check(#steps >= 3, "the steps are shown: " .. table.concat(steps, " / "));
+  equal(box(), nil, "the box is gone");
+  equal(mpcBrowser(env), "/nvme/Push 2 Preview row 1 play off", "the Browser is ready, ▶ off, nothing played");
+  equal(#env.browser.heard, 0, "nothing heard yet");
+  -- A preview now has only the quick part, and no box.
+  env:cc(CC.swing, -1);
+  local boxed = false;
+  for _ = 1, 40 do env:tick(); boxed = boxed or box() ~= nil; end
+  check(not boxed, "no box for a preview");
+  equal(#env.browser.heard, 1, "the sample is heard");
+  -- Browse closed and opened again with Preview on: got ready again, behind the box.
+  env:press(CC.upper + 6); settle(env);
+  equal(env.mpc.engineMode.CurrentMode.value, "Main Mode", "Close gave the MPC its screen back");
+  env:press(CC.browse); env:tick();
+  equal(box(), "Getting Preview ready", "Browse with Preview on: the box again");
+  settle(env);
+  equal(box(), nil, "and it goes");
+  equal(mpcBrowser(env), "/nvme/Push 2 Preview row 1 play off", "ready again");
+  noFailures(env);
+end);
+
+test("Browse, Preview: the Right arrow plays with Preview off; the MPC's Browser moved elsewhere is put back; what stops it", function()
+  local folders = {
+    [""] = { name = "Places", entries = { { name = "Card", dir = true, path = "/media/Card" } } },
+    ["/media/Card"] = { name = "Card", parent = "", entries = { "Hat.aif", "Kick.wav" } },
+  };
+  local loads = { ["/media/Card/Hat.aif"] = true, ["/media/Card/Kick.wav"] = true };
+  local function ready(options)
+    options = options or {};
+    options.folders, options.loads = folders, loads;
+    local env = start(options);
+    env:press(CC.browse); browsed(env);
+    env:press(CC.upper + 7); browsed(env);           -- into Card, on Hat.aif
+    env.calls = {};
+    return env;
+  end
+  -- Preview off: the Right arrow plays the chosen sample, and that is all.
+  local env = ready();
+  equal(light(env, CC.right), GREY, "the Right arrow is lit on a sample, on any track");
+  env:press(CC.right); settle(env);
+  equal(table.concat(env.browser.heard, " | "), "/nvme/Push 2 Preview/Push 2 Preview.aif", "played, under its own ending");
+  equal(mpcBrowser(env), "/nvme/Push 2 Preview row 1 play on", "▶ on");
+  -- Another ending is another name: the MPC's Browser has to choose it again.
+  env:cc(CC.swing, 1); browsed(env);
+  env:press(CC.right); settle(env);
+  equal(env.browser.heard[#env.browser.heard], "/nvme/Push 2 Preview/Push 2 Preview.wav", "the .wav after the .aif");
+  equal(#env.browser.heard, 2, "played once");
+
+  -- The user takes the MPC's Browser somewhere else: the next preview isn't heard from there, so
+  -- the Browser is put back on the folder and it plays.
+  env.browser.place, env.browser.path, env.browser.sel = "Card", "/media/Card", 1;
+  env.calls = {};
+  env:press(CC.right); settle(env);
+  equal(mpcBrowser(env), "/nvme/Push 2 Preview row 1 play on", "back on the folder");
+  equal(env.browser.heard[#env.browser.heard], "/nvme/Push 2 Preview/Push 2 Preview.wav", "and heard from there");
+  equal(feedbacks(env), "", "without a word");
+
+  -- What stops it, said on the MPC's screen.
+  env = ready({ filesystem = true });
+  env.auditionHelper = false;
+  env:press(CC.right); settle(env);
+  equal(feedbacks(env), "Preview: needs the display helper", "no helper");
+  env = ready();
+  env.mpc.engineMode.CurrentPopup.value = "Save Project";
+  env:press(CC.right); settle(env);
+  equal(feedbacks(env), "Preview: close the window on the MPC first", "a window open on the MPC");
+  equal(#env.browser.heard, 0, "nothing played");
+  env.mpc.engineMode.CurrentPopup.value = "No Popup";
+  -- A folder that isn't first in User (the Browser sorted another way): said, and nothing played.
+  env = ready();
+  env.auditionTouched = nil;
+  local list = env.browserList;
+  env.browserList = function(self, path) if (path or self.browser.path) == "/nvme" then return { "MPC Documents/", "Push 2 Preview/" }; end return list(self, path); end
+  env:press(CC.right); settle(env);
+  check(feedbacks(env):find("Preview: the MPC's Browser didn't play it. It finds its Push 2 Preview folder by date", 1, true), "said: " .. feedbacks(env));
+  equal(#env.browser.heard, 0, "nothing played");
+  -- The Push is unplugged while it plays: ▶ off, and the MPC's screen goes back.
+  env = ready();
+  env:press(CC.right); settle(env);
+  env.device.OnUnload(); env:tick();
+  equal(env.browser.play, false, "▶ off");
+  equal(env.mpc.engineMode.CurrentMode.value, "Main Mode", "the MPC's screen as it was");
+  noFailures(env);
+end);
+
+test("Browse, Load to zone on a pad of bank E to H", function()
+  local env = start({ lastHit = 113 });               -- H01
+  env.mpc.tracks.currentTrack.Type.value = "Drum";
+  env.mpc.controlSurface.pads.CurrentBank.value = 7;
+  browseToSnare(env); browsed(env);
+  equal(env.browseTarget, "H01", "the margin says H01");
+  env.calls = {};
+  env:press(CC.upper + 5); settle(env);
+  equal(env:layerOf(113, 1), "Snare", "zone 1 of H01");
+  equal(feedbacks(env), "Pad H01: one sample on all zones | Loaded Snare to Pad H01 Zone 1", "and said");
   noFailures(env);
 end);
 
@@ -2319,7 +2965,9 @@ test("keys with the helper's keyboard: the pads stay with the script, and the he
   equal(env:countRoutes("virtualPad"), 0, "an octave up: still no virtual pads");
   has(env.files[STATE], '"play":{"notes":[48,49,50,', "the helper is told the new notes");
   env:press(CC.scale);
-  env:press(CC.upper + 6);              -- layout: chromatic -> piano
+  env:press(CC.upper + 6);              -- layout: chromatic -> chromatic colour
+  env:press(CC.upper + 6);              -- -> colour dim
+  env:press(CC.upper + 6);              -- -> piano
   env:press(CC.upper + 6);              -- -> in key
   env:press(CC.scale);
   env:tick();

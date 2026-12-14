@@ -107,6 +107,7 @@ function M.new(options)
       end
       local route = { target = target };
       if extra then route[extra] = (...); end
+      if target == "padZone" then route.zone = select(2, ...); end
       env.routes[key] = route;
     end
   end
@@ -206,7 +207,10 @@ function M.new(options)
       pads = strict("mappings.pads", {
         AddNoteToMpcPad = addRoute("note", "pad", "pad"), RemoveNoteToMpcPad = removeRoute("note", "pad"),
         AddNoteToVirtualPad = addRoute("note", "virtualPad", "pad"),
-        RemoveNoteToVirtualPad = removeRoute("note", "virtualPad") }),
+        RemoveNoteToVirtualPad = removeRoute("note", "virtualPad"),
+        -- One zone of a pad: (channel, note, pad 0-15, zone 0-3).
+        AddNoteToMpcPadQuadrant = addRoute("note", "padZone", "pad"),
+        RemoveNoteToMpcPadQuadrant = removeRoute("note", "padZone") }),
       controlSurface = strict("mappings.controlSurface", {
         AddCCToControl = addRoute("cc", "control", "control"), RemoveCCToControl = removeRoute("cc", "control"),
         -- True for a control name the MPC knows that has a CC mapped to it; false for a name it
@@ -285,17 +289,18 @@ function M.new(options)
     assert(math.type(pad) == "integer" and pad >= 1 and pad <= 16, "Press(pad 1-16, velocity)");
     assert(type(velocity) == "number" and velocity > 0 and velocity <= 1, "Press(pad, velocity 0-1)");
     called("pads.Press", pad, velocity);
-    env.lastHit, env.padsHeld[pad] = pads.CurrentBank.value * 16 + pad, true;
+    env.padsHeld[pad] = true;
+    env.lastHit = pads.CurrentBank.value * 16 + pad;
   end
   pads.Release = function(pad)
     assert(math.type(pad) == "integer" and pad >= 1 and pad <= 16, "Release(pad 1-16)");
     called("pads.Release", pad);
     env.padsHeld[pad] = nil;
   end
-  local qlinks = {};
+  local qlinksMade = {};
   for i = 0, 15 do
-    qlinks[i] = strict("qlinks[" .. i .. "]", { TargetName = prop("qlink.TargetName", "Q" .. (i + 1)),
-                                                 ValueString = prop("qlink.ValueString", "0%") });
+    qlinksMade[i] = strict("qlinks[" .. i .. "]", { TargetName = prop("qlink.TargetName", "Q" .. (i + 1)),
+                                                     ValueString = prop("qlink.ValueString", "0%") });
   end
   -- mpc.filesystem: options.filesystem = false leaves it out; "relative" refuses absolute paths
   -- (returns false, as a failed write does).
@@ -310,7 +315,7 @@ function M.new(options)
     end });
   -- The MPC's own buttons, as a script can press them: env.heldButtons[id] is true while held.
   env.heldButtons = {};
-  local surface = { pads = pads, qlinks = qlinks };
+  local surface = { pads = pads, qlinks = qlinksMade };
   for _, id in ipairs({ "noteRepeat", "fullLevel", "sixteenLevel", "sounds", "erase", "main", "menu", "browser",
                         "trackMixer", "padMixer", "matrix", "grid", "programEdit", "stop" }) do
     surface[id] = strict("controlSurface." .. id, {
@@ -331,6 +336,127 @@ function M.new(options)
       if mode == name then engineMode.CurrentMode.value = name; end
     end
   end
+  -- The Track Edit screen for a drum pad, as "Load to zone" works it (MPC Live III,
+  -- 2026-12-13). It shows the pad hit last. env.edit is where it is: tab "global" or
+  -- "samples", and the samples tab's page (1 the waveform, 2 Tune/Mix, 3 Velocity, 4 Random);
+  -- F2 shows the samples tab, then its next page. The Q-Links are named for the page.
+  --   env.padSample[pad] is the pad's layer 1 and env.layers[pad][2..4] its other layers.
+  --   env.corners[pad][layer][corner] is whether a zone plays a layer (all do at first).
+  --   A tap on a layer's SAMPLE field (pages 2 and 3) puts the data dial on that layer
+  --   (env.focusLayer); a tap on a corner of a layer's icon (page 2) switches it.
+  --   env.swallow counts taps that do nothing, as under a message on the MPC's screen.
+  -- What a press, a tap or the dial changes shows a moment later: at the next env:tick().
+  env.edit, env.layers, env.corners, env.swallow, env.strayTaps = { tab = "global", page = 1 }, {}, {}, 0, 0;
+  env.queue = {};
+  local function later(f) env.queue[#env.queue + 1] = f; end
+  local function layerSample(pad, layer)
+    if layer == 1 then return env.padSample[pad]; end
+    return env.layers[pad] and env.layers[pad][layer] or nil;
+  end
+  local function setLayerSample(pad, layer, name)
+    if layer == 1 then env.padSample[pad] = name; return; end
+    env.layers[pad] = env.layers[pad] or {};
+    env.layers[pad][layer] = name;
+  end
+  function env:layerOf(pad, layer) return layerSample(pad, layer); end
+  function env:cornersOf(pad)
+    if not self.corners[pad] then
+      self.corners[pad] = {};
+      for layer = 1, 4 do self.corners[pad][layer] = { true, true, true, true }; end
+    end
+    return self.corners[pad];
+  end
+  local function onTrackEdit() return engineMode.CurrentMode.value == "Track Edit" and engineMode.CurrentPopup.value == "No Popup"; end
+  -- The MPC's own Browser, as Preview works it (MPC Live III, 2026-12-13). env.browser: the place
+  -- it shows (place), the folder (path), the row chosen (sel: from 1, nil for none) and its ▶
+  -- switch (play: while it is on, the chosen file is played each time the choice changes, and
+  -- when it goes on). env.browser.heard lists every file it played, by path. What a tap, the dial
+  -- or a button does shows a moment later: at the next env:tick().
+  --   User place: /nvme, listed by date, newest first: "Push 2 Preview" first once the display
+  --   helper has written in it (env.auditionTouched).
+  env.browser = { place = "Card", path = "/media/Card/Kits", sel = nil, play = options.browserPlay or false, heard = {} };
+  env.auditionFiles, env.auditionCopies, env.auditionRead = {}, {}, false;
+  local function onBrowser() return engineMode.CurrentMode.value == "Browser" and engineMode.CurrentPopup.value == "No Popup"; end
+  local PREVIEW_DIR = "/nvme/Push 2 Preview";
+  function env:browserList(path)
+    path = path or self.browser.path;
+    if path == "/nvme" then
+      return self.auditionTouched and { "Push 2 Preview/", "MPC Documents/" } or { "MPC Documents/", "Push 2 Preview/" };
+    elseif path == PREVIEW_DIR then return self.auditionFiles;
+    elseif path == "/nvme/MPC Documents" then return { "Tracks/" };
+    elseif path == "/media/Card" then return { "Kits/", "Synths/", "kick.wav" };
+    end
+    return { "Song.wav", "Other.wav" };
+  end
+  local PLACE_ROOT = { User = "/nvme", Card = "/media/Card" };
+  local function hear()
+    local b = env.browser;
+    local name = b.sel and env:browserList()[b.sel];
+    if not name or name:sub(-1) == "/" then return; end
+    b.heard[#b.heard + 1] = b.path .. "/" .. name;
+    if b.path == PREVIEW_DIR then env.auditionRead = true; end
+  end
+  local function browserTap(x, y)
+    if not onBrowser() then return false; end
+    if x == 130 and y == 224 then                       -- the place User, in the Places tab
+      later(function()
+        if env.browser.place ~= "User" then env.browser.place, env.browser.path, env.browser.sel = "User", "/nvme", nil; end
+      end);
+    end
+    return x == 89 and y == 147 or x == 130 and y == 224;
+  end
+  local function browserTwist(steps)
+    if not onBrowser() then return false; end
+    later(function()
+      local b, list = env.browser, env:browserList();
+      if #list == 0 then return; end
+      local was = b.sel;
+      b.sel = math.max(1, math.min(#list, (b.sel or 0) + steps));
+      if b.play and b.sel ~= was then hear(); end
+    end);
+    return true;
+  end
+  local function browserKey(id)
+    if not onBrowser() then return false; end
+    later(function()
+      local b = env.browser;
+      if id == "cursorLeft" then
+        if b.path ~= PLACE_ROOT[b.place] then b.path, b.sel = b.path:match("^(.*)/[^/]*$"), nil; end
+      elseif id == "cursorRight" then
+        local name = b.sel and env:browserList()[b.sel];
+        if name and name:sub(-1) == "/" then b.path, b.sel = b.path .. "/" .. name:sub(1, -2), nil; end
+      elseif id == "fKey2" then
+        b.play = not b.play;
+        if b.play then hear(); end
+      end
+    end);
+    return true;
+  end
+
+  local QLINK_NAMES = { [2] = { "Semi Tune", "Fine Tune", "Level", "Sample Pan" }, [3] = { "Sample", "Offset", "Vel Start", "Vel End" },
+                        [4] = { "Pitch Random", "Level Random", "Pan Random", "Offset Random" } };
+  local qlinks = qlinksMade;
+  function env:showQLinks()
+    -- Outside Track Edit the Q-Links are whatever a test has made them.
+    local editing = engineMode.CurrentMode.value == "Track Edit";
+    if not editing and not self.qlinksEditing then return; end
+    self.qlinksEditing = editing;
+    for i = 0, 15 do
+      local name, value = "Q" .. (i + 1), "0%";
+      if editing then
+        name, value = "", "";
+        local layer, column = 4 - i // 4, i % 4 + 1;
+        local names = self.edit.tab == "samples" and QLINK_NAMES[self.edit.page];
+        if names then
+          name, value = "Layer " .. layer .. " " .. names[column], "0";
+          if names[column] == "Sample" then value = layerSample(self.lastHit, layer) or "None"; end
+        elseif self.edit.tab == "global" and i == 12 then
+          name = "Global Semi Tune";
+        end
+      end
+      qlinks[i].TargetName.value, qlinks[i].ValueString.value = name, value;
+    end
+  end
   -- The current track and its plugin's presets (env.presets: the names; the MPC numbers them
   -- from 0 and, asked for a number it doesn't have, answers for the nearest it has).
   env.presets = options.presets or { "Awakening", "Melancholy Octaves", "Glass", "Low Tide", "Brass" };
@@ -343,7 +469,12 @@ function M.new(options)
     currentTrack.PluginPresetIndex.value = presetAt(i);
     currentTrack.PluginPresetName.value = env.presets[presetAt(i) + 1] or "";
   end
-  currentTrack.GetPluginPresetNamePreview = function(i) return env.presets[presetAt(i) + 1] or ""; end
+  -- env.presetsLate: the MPC has no names yet for a plugin track just made (empty), until a
+  -- test sets env.presetsHidden back to false.
+  currentTrack.GetPluginPresetNamePreview = function(i)
+    if env.presetsHidden then return ""; end
+    return env.presets[presetAt(i) + 1] or "";
+  end
   currentTrack.NextPluginPreset = function() called("NextPluginPreset"); setPreset(currentTrack.PluginPresetIndex.value + 1); end
   currentTrack.PrevPluginPreset = function() called("PrevPluginPreset"); setPreset(currentTrack.PluginPresetIndex.value - 1); end
   currentTrack.SetPluginPresetIndex = function(i) called("SetPluginPresetIndex", i); setPreset(i); end
@@ -406,6 +537,10 @@ function M.new(options)
     local name = env.presetFiles[path];
     if not name or currentTrack.Type.value ~= "Plugin" then return false; end
     env.plugin = name;
+    -- Its presets, named after its preset files: the first is the file's name. (The rest are
+    -- the default list's, so the tests can step through them alike.)
+    local first = path:match("([^/]+)%.xpl$"):gsub("^%d+%-", "");
+    env.presets = { first, table.unpack(env.presets, 2) };
     setPreset(0);
     return true;
   end
@@ -424,8 +559,31 @@ function M.new(options)
     MouseDown = function(x, y) called("MouseDown", x, y); end,
     MouseUp = function(x, y)
       called("MouseUp", x, y);
+      if browserTap(x, y) then return; end
       env.focus = (x == 340 and y == 484 and engineMode.CurrentMode.value == "Main Mode"
                    and engineMode.CurrentPopup.value == "No Popup" and currentTrack.Type.value == "Plugin") and "plugin" or nil;
+      if not onTrackEdit() then return; end
+      if env.swallow > 0 then env.swallow = env.swallow - 1; return; end
+      local page, pad = env.edit.tab == "samples" and env.edit.page or 0, env.lastHit;
+      for layer = 1, 4 do
+        local row = 145 * (layer - 1);
+        if (page == 2 or page == 3) and math.abs(x - 170) <= 110 and math.abs(y - (243 + row)) <= 30 then
+          later(function() env.focusLayer = layer; end);
+          return;
+        end
+        for corner = 1, 4 do
+          local cx = 416 + (corner % 2 == 1 and -26 or 26);
+          local cy = 228 + row + (corner <= 2 and -24 or 24);
+          if page == 2 and math.abs(x - cx) <= 18 and math.abs(y - cy) <= 18 then
+            later(function()
+              local corners = env:cornersOf(pad);
+              corners[layer][corner] = not corners[layer][corner];
+            end);
+            return;
+          end
+        end
+      end
+      env.strayTaps = env.strayTaps + 1;
     end });
   surface.dataDial = strict("controlSurface.dataDial", {
     Press = function()
@@ -439,12 +597,35 @@ function M.new(options)
     end,
     Twist = function(steps)
       called("dataDial.Twist", steps);
+      assert(math.type(steps) == "integer", "dataDial.Twist(whole steps)");
+      if browserTwist(steps) then return; end
+      if onTrackEdit() and env.edit.tab == "samples" and (env.edit.page == 2 or env.edit.page == 3) and env.focusLayer then
+        -- The focused layer's sample, through None and the project's samples in their order.
+        local pad, layer = env.lastHit, env.focusLayer;
+        later(function()
+          local names, at = env.mpc.samples.GetSampleNames(), 0;
+          for i, name in ipairs(names) do if name == layerSample(pad, layer) then at = i; end end
+          at = math.max(0, math.min(#names, at + steps));
+          setLayerSample(pad, layer, names[at]);
+        end);
+        return;
+      end
       if not listOpen() then stray(); return; end
       env.pluginRow = math.max(1, math.min(#env.plugins, env.pluginRow + steps));
     end });
   for i = 1, 6 do
     surface["fKey" .. i] = strict("controlSurface.fKey" .. i, { Press = function()
       called("fKey" .. i .. ".Press");
+      if i == 2 and browserKey("fKey2") then return; end
+      if onTrackEdit() and (i == 1 or i == 2) then
+        later(function()
+          env.focusLayer = nil;
+          if i == 1 then env.edit.tab = "global";
+          elseif env.edit.tab ~= "samples" then env.edit.tab, env.edit.page = "samples", 1;
+          else env.edit.page = env.edit.page % 4 + 1; end
+        end);
+        return;
+      end
       if not listOpen() then stray(); return; end
       if i == 4 or i == 5 then
         local row = env.pluginRow;
@@ -460,6 +641,7 @@ function M.new(options)
   for _, id in ipairs({ "cursorLeft", "cursorRight" }) do
     surface[id] = strict("controlSurface." .. id, { Press = function()
       called(id .. ".Press");
+      if browserKey(id) then return; end
       stray();
     end });
   end
@@ -481,7 +663,10 @@ function M.new(options)
                           "CreateAudioTrack", "CreateCVTrack", "InsertRowAndCapture" }) do
     clipMatrix[name] = function(...)
       called(name, ...);
-      if name == "CreatePluginTrack" then currentTrack.Type.value = "Plugin"; end   -- the new track is the current one
+      if name == "CreatePluginTrack" then                -- the new track is the current one, with
+        currentTrack.Type.value = "Plugin";              -- the MPC's default plugin (env.presets
+        env.presetsHidden = env.presetsLate == true;     -- are its presets)
+      end
     end
   end
   local mpc = strict("mpc", {
@@ -504,12 +689,35 @@ function M.new(options)
       NumCommands = function() return env.commands; end,
       CanUndo = function() return env.commandsDone > 0; end,
       CanRedo = function() return env.commandsDone < env.commands; end }),
-    samples = strict("mpc.samples", { GetSampleNames = function()
-      local names = {};
-      for name in pairs(env.samples) do names[#names + 1] = name; end
-      table.sort(names);
-      return names;
-    end }),
+    samples = strict("mpc.samples", {
+      GetSampleNames = function()
+        local names = {};
+        for name in pairs(env.samples) do names[#names + 1] = name; end
+        table.sort(names);
+        return names;
+      end,
+      -- Into the project, onto no pad. A file the MPC can't load: nothing, and a window.
+      AddSample = function(path)
+        called("AddSample", path);
+        local file = tostring(path):match("([^/]+)$") or tostring(path);
+        local ending = file:match("%.(%w+)$");
+        if not (env.loads[path] and ending and SAMPLE_ENDINGS[ending:lower()]) then
+          engineMode.CurrentPopup.value = "MPC Question";
+          return;
+        end
+        local name = file:gsub("%.%w+$", "");
+        env.samples[name] = true;
+        did(function() env.samples[name] = nil; end);
+      end,
+      RemoveSample = function(name)
+        called("RemoveSample", name);
+        env.samples[name] = nil;
+        for pad, sample in pairs(env.padSample) do if sample == name then env.padSample[pad] = nil; end end
+        for _, layers in pairs(env.layers) do
+          for layer = 2, 4 do if layers[layer] == name then layers[layer] = nil; end end
+        end
+        return true;
+      end }),
     clipMatrix = strict("mpc.clipMatrix", clipMatrix),
     engineMode = strict("mpc.engineMode", engineMode),
     controlSurface = strict("mpc.controlSurface", surface),
@@ -602,6 +810,61 @@ function M.new(options)
       if text == nil then return nil, "cannot open " .. tostring(path); end
       return load(text, "@" .. tostring(path), mode, chunkEnv);
     end
+    -- The display helper's reading of the layers' zones off the MPC's screen: there when the
+    -- state asks ("zones": an id) and the MPC shows the Tune/Mix page. env.zonesFile = false: no
+    -- helper; a text: that answer.
+    if tostring(path) == "/tmp/push2-zones.lua" then
+      local id = (env.files["/tmp/push2-display.json"] or ""):match('"zones":{"id":(%d+)}');
+      if env.zonesFile == false or not id then return nil, "cannot open " .. tostring(path); end
+      local text = env.zonesFile;
+      if not text then
+        if onTrackEdit() and env.edit.tab == "samples" and env.edit.page == 2 then
+          local rows = {};
+          for layer, corners in ipairs(env:cornersOf(env.lastHit)) do
+            rows[layer] = string.format("{ %s, %s, %s, %s }", tostring(corners[1]), tostring(corners[2]), tostring(corners[3]), tostring(corners[4]));
+          end
+          text = "return { id = " .. id .. ", layers = { " .. table.concat(rows, ", ") .. " } }";
+        else
+          text = "return { id = " .. id .. ', failed = "the MPC\'s screen doesn\'t show the layers\' zones (layer 1)" }';
+        end
+      end
+      return load(text, "@" .. tostring(path), mode, chunkEnv);
+    end
+    -- The display helper's part of Preview (helper/audition.go): it puts what the state asks for
+    -- ("audition": an id and a path) in the Push 2 Preview folder, once for each id, and answers
+    -- with what the MPC's screen shows. env.auditionHelper = false: no helper.
+    if tostring(path) == "/tmp/push2-audition.lua" then
+      local id, asked = (env.files["/tmp/push2-display.json"] or ""):match('"audition":{"id":(%d+),"path":"(.-)"}');
+      if env.auditionHelper == false or not id then return nil, "cannot open " .. tostring(path); end
+      local failed;
+      if id ~= env.auditionDone then
+        env.auditionDone = id;
+        if asked ~= "" then
+          local name;
+          if asked == "-" then name = "Push 2 Preview.wav";
+          elseif env.loads[asked] and asked:lower():match("%.(%w+)$") then name = "Push 2 Preview." .. asked:lower():match("%.(%w+)$");
+          else failed = "open " .. asked .. ": no such file or directory"; end
+          if name then
+            if env.auditionFiles[1] ~= name and env.browser.path == PREVIEW_DIR then env.browser.sel = nil; end
+            env.auditionFiles, env.auditionTouched, env.auditionRead = { name }, true, false;
+            env.auditionCopies[#env.auditionCopies + 1] = asked;
+          end
+        end
+        env.auditionFailed = failed;
+      end
+      failed = env.auditionFailed;
+      local shown = engineMode.CurrentMode.value == "Browser";
+      local text = string.format("return { id = %s, ok = %s, failed = %s, play = %s, row = %s, read = %s }", id,
+        tostring(failed == nil), failed and string.format("%q", failed) or "nil",
+        shown and tostring(env.browser.play) or "nil", shown and tostring(env.browser.sel == 1) or "nil", tostring(env.auditionRead));
+      return load(text, "@" .. tostring(path), mode, chunkEnv);
+    end
+    -- The Push's pad that was hit last, as the display helper leaves it: env.padFile = { pad
+    -- (0-63), how many hits it has heard }, nil for no file.
+    if tostring(path) == "/tmp/push2-pad.lua" then
+      if not env.padFile then return nil, "cannot open " .. tostring(path); end
+      return load("return " .. env.padFile[1] .. ", " .. env.padFile[2], "@" .. tostring(path), mode, chunkEnv);
+    end
     if tostring(path) == "/tmp/push2-plugins.lua" then
       if env.pluginFile == nil then return nil, "cannot open " .. tostring(path); end
       return load(env.pluginFile, "@" .. tostring(path), mode, chunkEnv);
@@ -672,6 +935,10 @@ function M.new(options)
     local pending = self.pending;        -- what the MPC does "a moment later"
     self.pending = nil;
     if pending then pending(); end
+    local queue = self.queue;
+    self.queue = {};
+    for _, f in ipairs(queue) do f(); end
+    self:showQLinks();
     if self.timerMs then self.now = self.now + self.timerMs; rawget(device, "HandleTimer")(); return true; end
     return false;
   end

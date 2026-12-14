@@ -84,6 +84,7 @@ func TestSaveRequest(t *testing.T) {
 		"push2: @display save octave=3", // the script keeps it between -1 and 2
 		"push2: @display save octave=+1",
 		"push2: @display save octave=up",
+		"push2: @display save previewPad=h1", // a setting of 2026-12-13, taken out the same day
 		"push2: @display save octave=1 os.exit()",
 		"push2: @display save theme=disco",      // not a theme
 		"push2: @display save playColour=green", // not something the helper saves

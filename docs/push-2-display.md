@@ -55,6 +55,62 @@ What was learnt, in case it is wanted again: the screen's plane shows a picture 
 MPC Live III. Nothing in the picture or the driver says which; the model's name in
 `/proc/device-tree/model` does. `/dev/fb0` is there but empty.
 
+Since 2026-12-13 the helper opens the display driver again, for one thing only and
+nothing that is shown: [a pad's zones](#a-pads-zones-read-off-the-mpcs-screen).
+
+### A sample for the MPC's Browser to play
+
+The script's Preview has the MPC's own Browser audition a sample (`audition.go`): the
+MPC software holds the only sound device, and its Browser plays the chosen file from disk,
+afresh each time its ▶ switch goes on.
+
+- **The question** is in the script's state: `"audition":{"id":7,"path":"/media/Drive/Kick.wav"}`.
+  The path `"-"` asks for a short silence, `""` only for a look at the MPC's screen.
+- **What is done:** the file is copied into `/nvme/Push 2 Preview/` (the MPC Browser's
+  User place) as `Push 2 Preview.<its ending>`, by way of a `.part` file and a rename,
+  and any other `Push 2 Preview.*` sample there is removed. Only samples are copied,
+  only from the places Browse lists, and only up to 64 MB. Nothing else on the drive is
+  touched. Its access time is then set to 1981.
+- **The answer** is `/tmp/push2-audition.lua`: `return { id = 7, ok = true, play = false,
+  row = true, read = false }`. `play` and `row` are the Browser's ▶ and its first row,
+  read off the MPC's screen (pale blue `(199, 205, 225)` for on or chosen, the screen's
+  dark `(23, 23, 23)` for off; anything else leaves them out, as on another screen).
+  `read` is whether the MPC has read the file since: the drive (exFAT, `relatime`)
+  moves the access time on at the first read. The answer is written again when `read`
+  becomes true, for up to three seconds.
+
+### A pad's zones, read off the MPC's screen
+
+The script's "Load to zone" makes each of a drum pad's first four layers answer to one
+zone of the pad. On the MPC that is a row of four-cornered icons on Track Edit's
+Tune/Mix page, a corner for each zone; a script can tap a corner, but nothing tells it
+whether a corner is lit ([how that was found](mpc-controller-scripts.md#a-pads-layers-and-zones-mpc-live-iii-2026-12-13)).
+So the helper reads them (`zones.go`):
+
+- **The question** is in the script's state while it has that page up:
+  `"zones":{"id":1234}`. Each new look has a new id.
+- **The answer** is `/tmp/push2-zones.lua`, written in one step:
+  `return { id = 1234, layers = { { true, false, false, false }, … } }`, four layers of
+  four corners (top left, top right, bottom left, bottom right), or
+  `return { id = 1234, failed = "…" }`.
+- **What is read:** for each corner two points of the upright screen, 40 pixels up or
+  down from the icon's middle and 40 and 20 across; both must be white (lit) or both
+  the icon's grey (unlit). The icon's middle must be the dark of the screen behind it.
+  Anything else, such as another page or a message over the lower rows, is answered
+  with `failed`, never with a guess. The script has checked the page already, by the
+  Q-Links' names.
+- **Which way up** is decided by the MPC's model, as above; an MPC that is neither an
+  MPC XL nor an MPC Live III is refused.
+- Nothing is drawn or changed on the MPC's screen, and the picture is mapped only for
+  the moment of each look.
+
+`push2-helper zones` on the MPC prints the answer for the screen as it is.
+
+The helper also writes `/tmp/push2-pad.lua` at every pad hit it hears: `return 13, 7`,
+the Push's pad (0 to 63 from the bottom left) and how many hits there have been. The
+script reads it to make "Load to zone" follow the zone hit last in the pad zones
+layout, where the pads are the MPC's and the script hears nothing of them.
+
 ### The list of instruments
 
 The MPC gives a script no list of its plugins either, but they are on its disk
@@ -80,6 +136,12 @@ The MPC gives a script no list of its plugins either, but they are on its disk
 - **How a plugin is chosen.** The script calls `mpc.project.Load(path)` with the chosen
   plugin's preset file, and the MPC puts that plugin on the current track
   ([what was seen](mpc-controller-scripts.md#working-the-mpcs-own-screen-mpc-xl-2026-12-10)).
+- **Where the list opens.** At the current track's plugin (on a new track, the MPC's
+  default). The MPC names no track's plugin, but it names the track's presets, and each
+  entry's file is its plugin's first preset, named after it (`0000-Awakening.xpl`). So
+  the script takes the plugin whose file is named like the track's preset 0
+  (`GetPluginPresetNamePreview(0)`); if two are, or the MPC has no names yet, it opens at
+  the plugin chosen last, and looks again for about two seconds until the list is moved.
 - **It only reads.** The folders and files are listed and the first 4 KB of one preset
   file per plugin is read. Nothing there is written.
 
@@ -126,7 +188,7 @@ place of the line that says what the pads are:
   (`"play"`), spelled as the scale is, lowest first: `C1 E1 G1`.
 - **Drum pads:** the MPC's pad, `A05`: the bank from the script's state (`"bank"`, 0 for
   A) and the pad's number among the sixteen, from the bottom left.
-- **Session:** nothing.
+- **Session, and the pad zones layout:** nothing.
 
 The names are bright while the pads are held and stay, dimmer, for a second and a half
 after the last one is let go (a chord let go a finger at a time stays whole). The pads'
@@ -218,6 +280,30 @@ added to the script needs no change here). It writes them as `key = "value"`, re
 that key's line and keeping every other line of the file. Requests are collected and
 written together once two seconds have passed without a new one (the Swing encoder asks
 for a save at every click), and when the helper is stopped.
+
+**The settings page.** A menu with `"values"` (the script's Setup) is drawn as a page
+of settings: each item's name over its upper button as in any menu, its value under
+the name with a line in the accent colour over it, where the encoder is that changes
+it, and the page's title and hint below. The script names everything; a new setting
+needs nothing in the helper but, if it is to be saved, a line in `savable`
+(`sources.go`).
+
+**Please wait.** With `"wait":{"title":…,"text":…}` in the status (the script's Load to
+zone, while it works the MPC's screen) the page is dimmed and a box in the theme's look
+says what is being done, over whatever page is open.
+
+**The keyboard page.** With `"page":"piano"` in the status (the script's Shift + Note)
+the picture is a piano keyboard over the 64 semitones the Push's keys can play, the
+played keys lit, and under it the chord, the notes and the pads' key (`render.go`,
+`pianoPage`). The helper knows the notes itself: it hears the pads and has the table of
+what each plays (`"play"`), as for the names under the tempo. A played key is in the
+first of the theme's strong colours that is unlike both the white and the black keys;
+in a theme of one colour it takes the other kind's shade. The keys of the chord's root
+are in the next strong colour that is unlike those and the first; a theme without one
+marks no root. The chord is named in
+`chords.go`: the held notes without their octaves must be exactly one of its shapes,
+tried from the lowest note first, so that the bass decides between two readings and an
+inversion is written with a slash.
 
 **The scale page.** The script's status says which page is open and all there is to
 show: `"page":"scale"`, `"root"` (0 to 11), `"layout"`, `"rows"`, `"keyBase"` (the note

@@ -41,14 +41,14 @@ var (
 		{"volume", "Volume"}, {"pan", "Pan"}, {"send1", "Send 1"}, {"send2", "Send 2"},
 		{"send3", "Send 3"}, {"send4", "Send 4"}, {"qlink", "Q-Links"},
 	}
-	padLabels = map[string]string{"clip": "Session", "drum": "Drum pads"}
+	padLabels = map[string]string{"clip": "Session", "drum": "Drum pads", "zones": "Pad zones"}
 
 	flatNames  = []string{"C", "D♭", "D", "E♭", "E", "F", "G♭", "G", "A♭", "A", "B♭", "B"}
 	sharpNames = []string{"C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"}
 	// The scale page's root buttons, upper row then lower, left to right: in fifths, as in
 	// push2.lua (keys.BUTTONS; scale_test.go checks that they agree).
 	rootButtons  = [2][6]int{{0, 7, 2, 9, 4, 11}, {5, 10, 3, 8, 1, 6}}
-	layoutLabels = map[string]string{"inkey": "In key", "chromatic": "Chromatic", "piano": "Piano"}
+	layoutLabels = map[string]string{"inkey": "In key", "chromatic": "Chromatic", "colour": "Colour", "colourdim": "Colour dim", "piano": "Piano"}
 	rowsLabels   = map[string]string{"fourths": "Fourths", "thirds": "Thirds", "sequential": "Sequential"}
 )
 
@@ -91,6 +91,7 @@ func noteName(names []string, note int) string {
 type Played struct {
 	Names []string
 	Held  bool
+	Notes []int // in the keys layout: the notes themselves, lowest first (for the keyboard page)
 }
 
 var playedNow Played
@@ -126,6 +127,22 @@ func playedNames(s *State, pads []int) []string {
 		}
 	}
 	return names
+}
+
+// playedNotes is the notes the heard pads play in the keys layout, lowest first; nil in any
+// other layout.
+func playedNotes(s *State, pads []int) []int {
+	if s == nil || s.Pads != "keys" || s.Play == nil || len(s.Play.Notes) != padCount {
+		return nil
+	}
+	var notes []int
+	for _, pad := range pads {
+		if note := s.Play.Notes[pad]; note >= 0 && note <= 127 && !slices.Contains(notes, note) {
+			notes = append(notes, note)
+		}
+	}
+	slices.Sort(notes)
+	return notes
 }
 
 // played draws the names where the pads' own line is, brighter while they are held. False if
@@ -247,8 +264,13 @@ func picture(s *State, t *Theme, named bool) *image.RGBA {
 		p.menuPage()
 	} else if s.Page == "scale" && s.Scale != nil {
 		p.scalePage()
+	} else if s.Page == "piano" {
+		p.pianoPage()
 	} else {
 		p.mixPage()
+	}
+	if s.Wait != nil {
+		p.waitBox(s.Wait)
 	}
 	if named {
 		banner(p.img, t)
@@ -257,6 +279,165 @@ func picture(s *State, t *Theme, named bool) *image.RGBA {
 		scanlines(p.img, t.Scanlines)
 	}
 	return p.img
+}
+
+// The keyboard page: a piano keyboard across the display with the keys that are played lit,
+// and under it the chord they make. It shows every note the Push's keys can play (pianoLow to
+// pianoHigh, 64 semitones from the note the display calls C1), in whatever layout and octave
+// the pads are.
+const (
+	pianoLow, pianoHigh     = 36, 99
+	pianoLeft, pianoRight   = 10, 950
+	pianoTop, pianoBottom   = 8, 100
+	pianoBlack              = 58 // how far down a black key comes, from pianoTop
+	pianoNames, pianoChords = 104, 120
+)
+
+var whiteKey = [12]bool{true, false, true, false, true, true, false, true, false, true, false, true}
+
+func brightness(c color.RGBA) float64 {
+	return 0.299*float64(c.R) + 0.587*float64(c.G) + 0.114*float64(c.B)
+}
+
+// unlike says whether two colours can be told apart at a glance.
+func unlike(a, b color.RGBA) bool {
+	d := func(x, y uint8) int { return int(math.Abs(float64(x) - float64(y))) }
+	return max(d(a.R, b.R), d(a.G, b.G), d(a.B, b.B)) >= 90
+}
+
+func (p *painter) pianoPage() {
+	t, s, img := p.t, p.s, p.img
+	// The keys in the theme's own light and dark, whichever way round the theme is. A played
+	// key is in the first of the theme's strong colours that is unlike both kinds of key; a
+	// theme of one colour has none, and there a played key takes the other kind's shade.
+	light, dark := t.Text, t.BgTo
+	if brightness(light) < brightness(dark) {
+		light, dark = dark, light
+	}
+	white, black := mix(dark, light, 0.88), mix(dark, light, 0.12)
+	litWhite, litBlack := mix(white, dark, 0.62), mix(black, light, 0.62)
+	// The root of the chord that is played has a colour of its own, in every octave it is
+	// played in: the next strong colour that is unlike the keys and the other played keys.
+	// A theme without one marks no root.
+	rootWhite, rootBlack, marked := litWhite, litBlack, false
+	strong := []color.RGBA{t.Accent, t.Play, t.Record, t.Solo, t.Mute}
+	for i, c := range strong {
+		if !unlike(c, white) || !unlike(c, black) {
+			continue
+		}
+		litWhite, litBlack = c, c
+		for _, r := range strong[i+1:] {
+			if unlike(r, white) && unlike(r, black) && unlike(r, c) {
+				rootWhite, rootBlack, marked = r, r, true
+				break
+			}
+		}
+		break
+	}
+	names := keyNames(s)
+	chord, root := chordOf(playedNow.Notes, names)
+	down := map[int]bool{}
+	for _, n := range playedNow.Notes {
+		down[n] = true
+	}
+	shade := func(note int, key color.RGBA) color.RGBA {
+		lit := litWhite
+		if !whiteKey[mod12(note)] {
+			lit = litBlack
+		}
+		if marked && root >= 0 && mod12(note) == root {
+			lit = rootWhite
+			if !whiteKey[mod12(note)] {
+				lit = rootBlack
+			}
+		}
+		switch {
+		case !down[note]:
+			return key
+		case playedNow.Held:
+			return lit
+		}
+		return mix(key, lit, 0.45) // let go a moment ago
+	}
+
+	whites := 0
+	for n := pianoLow; n <= pianoHigh; n++ {
+		if whiteKey[mod12(n)] {
+			whites++
+		}
+	}
+	width := float64(pianoRight-pianoLeft) / float64(whites)
+	edge := func(i int) int { return pianoLeft + int(math.Round(float64(i)*width)) }
+	fill(img, pianoLeft-1, pianoTop-1, pianoRight+1, pianoBottom+1, dark)
+	small := t.small()
+	i := 0
+	for n := pianoLow; n <= pianoHigh; n++ {
+		if !whiteKey[mod12(n)] {
+			continue
+		}
+		fill(img, edge(i), pianoTop, edge(i+1)-1, pianoBottom, shade(n, white))
+		if mod12(n) == 0 { // each C is named under its key
+			uncased(small).draw(img, t.Muted, edge(i)+1, small.baseline(pianoNames, pianoNames+12), noteName(flatNames, n))
+		}
+		i++
+	}
+	i = 0
+	half := int(math.Round(width * 0.31))
+	for n := pianoLow; n <= pianoHigh; n++ {
+		if whiteKey[mod12(n)] {
+			i++
+			continue
+		}
+		x := min(edge(i), pianoRight-half-1) // between two white keys; the last has none after it
+		fill(img, x-half-1, pianoTop, x+half+1, pianoTop+pianoBlack+1, dark)
+		fill(img, x-half, pianoTop, x+half, pianoTop+pianoBlack, shade(n, black))
+	}
+
+	// Under the keys: the chord, large; the notes beside it; the key the pads are in, right.
+	ink := t.Muted
+	if playedNow.Held {
+		ink = t.Text
+	}
+	big := style{face(t.Bold, math.Max(t.ValueSize, t.ReadingSize)), t.Spacing, ""}
+	label := uncased(t.label())
+	base := big.baseline(pianoChords, displayHeight-2)
+	x := pianoLeft + 2
+	switch {
+	case chord != "":
+		big.draw(img, ink, x, base, chord)
+		x += big.width(chord) + 24
+	case s.Pads != "keys" && len(playedNow.Notes) == 0:
+		small.draw(img, t.Muted, x, small.baseline(pianoChords, displayHeight-2), "The keyboard shows what the keys layout plays")
+	}
+	if len(playedNow.Notes) > 1 {
+		var spelled []string
+		for _, n := range playedNow.Notes {
+			spelled = append(spelled, noteName(names, n))
+		}
+		label.draw(img, ink, x, label.baseline(pianoChords, displayHeight-2), label.fit(strings.Join(spelled, " "), 6*columnWidth-x))
+	}
+	if s.Scale != nil {
+		title := scaleTitle(s, t)
+		st := uncased(small)
+		st.draw(img, t.Muted, pianoRight-st.width(title), st.baseline(pianoChords, displayHeight-2), title)
+	}
+}
+
+// waitBox is drawn over the page while the Push waits for the MPC: the page dimmed, and in the
+// middle a box in the theme's own look with what is being done.
+func (p *painter) waitBox(w *Wait) {
+	t, img := p.t, p.img
+	for i := 0; i+3 < len(img.Pix); i += 4 {
+		c := mix(color.RGBA{img.Pix[i], img.Pix[i+1], img.Pix[i+2], 255}, t.BgTo, 0.72)
+		img.Pix[i], img.Pix[i+1], img.Pix[i+2] = c.R, c.G, c.B
+	}
+	const x0, y0, x1, y1 = 200, 30, displayWidth - 200, displayHeight - 30
+	p.block(x0-2, y0-2, x1+2, y1+2, math.Min(t.Radius, 12)+2, image.NewUniform(t.Accent))
+	p.block(x0, y0, x1, y1, math.Min(t.Radius, 12), image.NewUniform(mix(t.BgTo, t.Text, 0.08)))
+	big := style{face(t.Bold, math.Max(t.ValueSize, t.ReadingSize)), t.Spacing, ""}
+	big.centred(img, t.Text, x0, x1-x0, big.baseline(y0+10, y0+58), 16, w.Title)
+	small := uncased(t.small())
+	small.centred(img, t.Muted, x0, x1-x0, small.baseline(y0+66, y1-10), 12, small.fit(w.Text, x1-x0-24))
 }
 
 // mixPage is the usual picture: the encoders' values over the tracks.
@@ -412,9 +593,23 @@ func (p *painter) menuPage() {
 		return
 	}
 	big := style{face(t.Bold, math.Max(t.ValueSize, t.ReadingSize)), t.Spacing, ""}
-	big.centred(img, t.Text, 0, displayWidth, big.baseline(52, 100), 24, m.Title)
 	small := t.small()
-	small.centred(img, t.Muted, 0, displayWidth, small.baseline(112, 136), 8, m.Hint)
+	if len(m.Values) > 0 {
+		// A page of settings: each one's value under its name, where its encoder is, with a
+		// line in the accent colour over it as a knob's mark; the page's name below them.
+		value := uncased(t.name())
+		for col, v := range m.Values {
+			if col < columns && v != "" {
+				fill(img, col*columnWidth+16, 36, (col+1)*columnWidth-16, 38, t.Accent)
+				p.text(value, t.Text, col*columnWidth, columnWidth, value.baseline(42, 70), 6, v)
+			}
+		}
+		big.centred(img, t.Muted, 0, displayWidth, big.baseline(84, 124), 24, m.Title)
+		small.centred(img, t.Muted, 0, displayWidth, small.baseline(128, 150), 8, m.Hint)
+	} else {
+		big.centred(img, t.Text, 0, displayWidth, big.baseline(52, 100), 24, m.Title)
+		small.centred(img, t.Muted, 0, displayWidth, small.baseline(112, 136), 8, m.Hint)
+	}
 	if t.Dividers {
 		fill(img, 0, topHeight, displayWidth, topHeight+1, t.Faint)
 	}

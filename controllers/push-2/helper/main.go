@@ -2,7 +2,9 @@
 // display, which a controller script cannot reach. The Push 2 script writes what there is to
 // show to a file (see state.go); this program draws it. It also plays the Push's keys (keys.go),
 // and lists the MPC's instruments (plugins.go) and the folders of its drives (browse.go) for the
-// script, which can't list a folder itself.
+// script, which can't list a folder itself, and reads which zones play a pad's layers off the
+// MPC's own screen (zones.go), which a script can't see, and puts a sample where the MPC's own
+// Browser plays it, for the Browse page's preview (audition.go).
 //
 //	push2-helper run [-theme NAME] [-state FILE] [-settings FILE]
 //	                                                     draw the state on the display, until stopped
@@ -17,6 +19,9 @@
 //	push2-helper browse [-path FOLDER]                   a folder of the MPC's, as the script's
 //	                                                     Browse page is given it; without -path,
 //	                                                     the places Browse starts from (on the MPC)
+//	push2-helper zones                                   which zones play the layers of the pad the
+//	                                                     MPC's Track Edit screen shows, as the
+//	                                                     script is given them (on the MPC)
 //
 // -theme picks the look whatever the script asks for; without it the script's theme is used.
 // -settings is the script's settings.txt, where run saves the theme and the keys chosen on the
@@ -75,6 +80,8 @@ func main() {
 		err = printPlugins()
 	case "browse":
 		err = printFolder(*folder)
+	case "zones":
+		err = printZones()
 	default:
 		usage()
 	}
@@ -88,7 +95,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "usage: push2-helper run [-theme NAME] [-state FILE] [-settings FILE] |")
 	fmt.Fprintln(os.Stderr, "       render -png OUT [-theme NAME] [-banner] [-glitch N] [-state FILE] |")
 	fmt.Fprintln(os.Stderr, "       themes -out DIR [-state FILE] | testpattern [-seconds N] |")
-	fmt.Fprintln(os.Stderr, "       plugins | browse [-path FOLDER]")
+	fmt.Fprintln(os.Stderr, "       plugins | browse [-path FOLDER] | zones")
 	os.Exit(2)
 }
 
@@ -144,6 +151,8 @@ func run(statePath, theme, settingsPath string) error {
 	go keepPlugins(listing)
 	defer close(listing)
 	folders := startBrowser(listing) // the folders the script's Browse page asks for (browse.go)
+	zones := startZones(listing)     // a pad's zones, read off the MPC's screen for the script (zones.go)
+	hear := startAudition(listing)   // a sample for the MPC's Browser to play (audition.go)
 	save := func(force bool) {
 		if written, err := settings.flush(time.Now(), force); err != nil {
 			fmt.Println("settings:", err)
@@ -176,6 +185,8 @@ func run(statePath, theme, settingsPath string) error {
 			state, dirty = s, true
 			played.set(s)
 			folders.set(s)
+			zones.set(s)
+			hear.set(s)
 			continue // take everything that is waiting before drawing
 		case sv := <-saves:
 			if settingsPath != "" {
@@ -185,6 +196,7 @@ func run(statePath, theme, settingsPath string) error {
 		case <-tick.C:
 		}
 		save(false)
+		zones.hit(played.lastPad())
 		if !named.IsZero() && time.Now().After(named) {
 			named, dirty = time.Time{}, true
 		}
@@ -211,7 +223,7 @@ func run(statePath, theme, settingsPath string) error {
 		if h := played.heard(); true {
 			names := playedNames(state, h.pads)
 			if held := h.held && len(names) > 0; held != naming.Held || !slices.Equal(names, naming.Names) {
-				naming, dirty = Played{names, held}, true
+				naming, dirty = Played{names, held, playedNotes(state, h.pads)}, true
 			}
 		}
 		look := themeFor(state, theme)
