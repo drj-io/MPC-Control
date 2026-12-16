@@ -7,7 +7,8 @@ project root (see the [main README](../README.md#install)).
 
 You only need this if you **edit** a controller's `.lua` (or a future MPC OS changes
 the checksum seed). The committed `.ini` files are already signed for the committed
-`.lua` files on MPC OS 3.10.1.12, so plain installation needs no signing.
+`.lua` files, valid on MPC OS 3.10.1.12 and 3.11.0.12 (3.11 checks with the same secret
+value, kept at a different place in the program), so plain installation needs no signing.
 
 The MPC loads a device script only if its `.ini` carries a `checksum=` that matches
 the `.lua`. The checksum is `sha256(<lua bytes> + <seed>)`, where the 36-byte seed
@@ -42,10 +43,17 @@ This writes `controllers/apc-mini-mk2/apcMiniMk2.ini` (the template plus
 `checksum=`) beside the `.lua`. Then run `./install.sh` to push it. Several folders can
 be given at once.
 
+Instead of a firmware image, `--binary` takes the MPC program itself, copied off your
+own MPC with Developer SSH on (`scp root@<mpc>:/usr/bin/MPC ~/MPC`; keep it outside the
+repo). The signer looks for the seed where 3.10.1 keeps it first, then anywhere in the
+program, so other OS builds work as long as the seed and how it is hidden didn't change.
+On Windows, `--img` takes 7-Zip's `7z` as well as `7zz`, if its folder is on the PATH.
+
 To check instead of sign, add `--check`: it writes nothing and reports whether each
 signed `.ini` still matches its `.lua` and `device.ini` (exit status 1 if not). A script
 edited after signing is otherwise only noticed when the MPC silently ignores it.
-`tests/run.sh` runs this check for you when `MPC_IMG` points at the image.
+`tests/run.sh` runs this check for you when `MPC_IMG` points at the image, or `MPC_BIN`
+at the MPC program (`--binary`).
 
 ```
 python3 tools/sign_scripts.py --img MPC-3.10.1-Gen2-update.img --check controllers/push-2

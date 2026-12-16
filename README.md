@@ -8,6 +8,7 @@ you install the ones you own.
 |---|---|---|---|
 | **Akai APC mini mk2** | Clip launcher, drum and note pads, faders for volume / pan / sends / Q-Links | [guide](controllers/apc-mini-mk2/README.md) | ✅ tested on the MPC XL |
 | **Ableton Push 2** | Clip launcher, transport, encoders for volume / pan / sends / Q-Links, drum pads and keys in scales, the MPC's screens, plugins, presets and browser from the Push, its display in 21 themes | [guide](controllers/push-2/README.md) | 🟡 first hardware pass on the MPC XL; [details](docs/testing-push-2.md) |
+| **Akai MPK mini Plus** | Transport buttons (<< >> Stop Play Rec) drive the sequencer; knobs K1–K8 are Q-Links Q1–Q8 | [guide](controllers/mpk-mini-plus/README.md) | ✅ tested on the MPC One+ (3.11) |
 
 ## The controllers in short
 
@@ -43,8 +44,18 @@ you install the ones you own.
   helper program on the MPC draws it and plays the keys; it is installed with the
   script and starts by itself.
 
-The Push 2 is the newer of the two: what has and hasn't been tried on an MPC is in
+What has and hasn't been tried with the Push 2 on an MPC is in
 [`docs/testing-push-2.md`](docs/testing-push-2.md).
+
+### MPK mini Plus
+
+- The transport buttons drive the MPC's sequencer: **<<** and **>>** move the playhead a
+  beat (or a bar), **Stop**, **Play**, and **Rec**, which is the MPC's **Overdub** (or its
+  Rec, if you prefer).
+- The eight knobs are the MPC's Q-Links **Q1–Q8**: K1–K4 are the MPC's four knobs, K5–K8
+  the next bank.
+- The keys and pads are left alone and play the current track as before. The CCs, MIDI
+  channel and Q-Links can all be changed in `settings.txt`.
 
 Each controller runs as a **device script**, a small Lua program the MPC itself loads
 when the controller is plugged in. Nothing on the MPC is patched or replaced. (The
@@ -52,17 +63,24 @@ Push 2 adds a helper program beside its script: see [How it works](#how-it-works
 
 ## Compatibility
 
-| | APC mini mk2 | Push 2 |
-|---|---|---|
-| **MPC XL**, MPC OS 3.10.1.12 | ✅ Tested end-to-end | 🟡 First hardware pass; [what has been checked](docs/testing-push-2.md) |
-| **MPC Live III**, MPC OS 3.10.1.12 | 🟡 Should work, but untested | ❔ Untested |
-| Other Gen2 MPCs (One+, Key 37/61, …) | ❔ Untested — probably works on 3.10.1.12; please report | ❔ Untested; please report |
-| Other MPC OS versions | ❔ Untested — the MPC may refuse to load the script (see [Signing](#editing-the-script-and-signing)) | ❔ The same |
+| | APC mini mk2 | Push 2 | MPK mini Plus |
+|---|---|---|---|
+| **MPC XL**, MPC OS 3.10.1.12 | ✅ Tested end-to-end | 🟡 First hardware pass; [what has been checked](docs/testing-push-2.md) | ❔ Untested |
+| **MPC Live III**, MPC OS 3.10.1.12 | 🟡 Should work, but untested | ❔ Untested | ❔ Untested |
+| **MPC One+**, MPC OS 3.11.0.12 | ❔ Untested; the signature is valid on 3.11 | ❔ The same | ✅ Transport and Q-Links tested |
+| Other Gen2 MPCs (Key 37/61, …) | ❔ Untested — probably works on 3.10.1.12; please report | ❔ Untested; please report | ❔ Untested |
+| Other MPC OS versions | ❔ Untested — the MPC may refuse to load the script (see [Signing](#editing-the-script-and-signing)) | ❔ The same | ❔ The same |
+
+Every script's signature is valid on both **MPC OS 3.10.1.12 and 3.11.0.12**: 3.11
+checks scripts with the same secret value as 3.10.1 (checked on 2026-12-15 against the
+3.11.0.12 program from an MPC One+). A later MPC OS could change it; then re-sign
+([Signing](#editing-the-script-and-signing)), or turn on **Unverified Controller
+Scripts** in the MPC's preferences (MPC OS 3.11), which loads scripts that aren't signed.
 
 The installer is ✅ tested on **macOS**, and ❔ untested on **Linux** and **Windows**.
 
-Needs the MPC's **clip workflow** (the Clip Matrix). If the controller lights every pad
-red, your MPC doesn't have it enabled.
+The APC mini mk2 and Push 2 need the MPC's **clip workflow** (the Clip Matrix). If the
+controller lights every pad red, your MPC doesn't have it enabled.
 
 ## Install
 
@@ -94,8 +112,8 @@ Download it (**Code → Download ZIP** on GitHub, then unzip) or `git clone` it.
 The installer asks for the MPC's address (or pass it: `./install.sh mpc-xl.local`),
 checks the MPC's model and OS version, and asks **which controllers** to install: a
 list you tick, with the ones already on the MPC ticked for you. For each it copies two
-files to its own folder under `/nvme/MPC Documents/Devices/` on the MPC and verifies
-the copy. The **Push 2** also gets the program that draws on its display, in the same
+files to its own folder under `MPC Documents/Devices/` on the MPC (`/nvme` on the MPC
+XL and Live III, `/storage` on the MPC One+) and verifies the copy. The **Push 2** also gets the program that draws on its display, in the same
 folder, started at once (this doesn't touch the MPC software).
 
 To skip the list, name them: `./install.sh --device push-2 mpc-xl.local`, several as
@@ -149,25 +167,32 @@ With more than one controller installed it asks which to remove; or name it:
 ### Installing by hand
 
 Any SFTP client (Cyberduck, FileZilla, WinSCP…) works too. Connect to the MPC as
-`root` with no password, create the controller's folder under
-`/nvme/MPC Documents/Devices/` and copy its files into it. Use **binary** transfer
-mode, since a client that converts line endings breaks the script.
+`root` with no password, create the controller's folder under the MPC's
+`MPC Documents/Devices/` and copy its files into it. Use **binary** transfer mode, since
+a client that converts line endings breaks the script.
+
+Where `MPC Documents` is depends on the model: **`/nvme/MPC Documents`** on the MPC XL
+and Live III, **`/storage/MPC Documents`** on the MPC One+ (which has no `/nvme`). The
+installers find whichever the MPC has.
 
 | Controller | Folder | Files, from `controllers/` |
 |---|---|---|
 | APC mini mk2 | `APC mini mk2` | `apc-mini-mk2/apcMiniMk2.ini`, `apcMiniMk2.lua` |
 | Push 2 | `Push 2` | `push-2/push2.ini`, `push2.lua`, and for the display and the keys `push2-helper`, `push2-helper.sh`, `push2-helper.so` |
+| MPK mini Plus | `MPK mini Plus Transport` | `mpk-mini-plus/mpkMiniPlusTransport.ini`, `mpkMiniPlusTransport.lua` |
 
 A text file named `settings.txt` in the same folder holds the choices, and is optional.
 APC mini mk2: the one line `faderTakeover = scaled` (or `jump`; without it, pickup).
 Push 2: its theme and play colour (see its
-[guide](controllers/push-2/README.md#themes-and-the-play-colour)).
+[guide](controllers/push-2/README.md#themes-and-the-play-colour)). MPK mini Plus: its
+CCs, channel, Q-Links and what Rec does (see its
+[guide](controllers/mpk-mini-plus/README.md#settings)).
 
 ## Using it
 
 Each controller has a full guide (every button, the modes, what the lights mean, and
 troubleshooting): [APC mini mk2](controllers/apc-mini-mk2/README.md),
-[Push 2](controllers/push-2/README.md).
+[Push 2](controllers/push-2/README.md), [MPK mini Plus](controllers/mpk-mini-plus/README.md).
 
 **APC mini mk2** quick reference:
 
@@ -191,16 +216,28 @@ troubleshooting): [APC mini mk2](controllers/apc-mini-mk2/README.md),
 | Scale | The page for the keys' root, scale and layout | |
 | Setup | Next theme | Previous theme |
 
+**MPK mini Plus** quick reference:
+
+| Control | Does |
+|---|---|
+| << / >> | Playhead back / forward a beat (`stepBy = bar`: a bar) |
+| Stop, Play | Stop; play (nothing while already playing, like the MPC's Play) |
+| Rec | Overdub (`recButton = record`: the MPC's Rec) |
+| Knobs K1–K8 | Q-Links Q1–Q8 |
+| Keys, pads | Play the current track, as without the script |
+
 ## How it works
 
-MPC OS 3.10.1 has a built-in **Lua controller-script layer**: it scans
+MPC OS 3.10.1 and later have a built-in **Lua controller-script layer**: it scans
 `MPC Documents/Devices/<folder>/` for `.ini` + `.lua` pairs and runs them inside the
 MPC app. A script listens to the MPC's properties (clip colour and state, scene state,
 track mute and solo, transport…) to light its controller, and calls the MPC's own
 actions (launch clip/row, stop track, volume…) when you press things. The MPC only
-loads a script whose `.ini` carries a matching checksum. The `.ini` files in this repo
-are already signed for MPC OS 3.10.1.12, so installing needs no signing. What you can
-choose (the APC's fader takeover, the Push 2's theme and play colour) is kept in a
+loads a script whose `.ini` carries a matching checksum, unless **Unverified Controller
+Scripts** is on (a preference added in MPC OS 3.11). The `.ini` files in this repo are
+already signed (see [Compatibility](#compatibility) for which OS), so installing on that
+OS needs no signing. What you can choose (the APC's fader takeover, the Push 2's theme
+and play colour, the MPK's CCs and Q-Links) is kept in a
 `settings.txt` beside the script, which the script reads when it loads and each time the
 controller is plugged in.
 
@@ -215,11 +252,13 @@ More detail: [`docs/`](docs/).
 
 ## Editing the script and signing
 
-The MPC loads a script (`apcMiniMk2.lua`, `push2.lua`) only if the `checksum=` in the
+The MPC loads a script (`apcMiniMk2.lua`, `push2.lua`, `mpkMiniPlusTransport.lua`) only if the `checksum=` in the
 `.ini` beside it matches, so **any** edit to a `.lua` (even a comment) needs re-signing. A future MPC OS update
-could also change what the checksum is computed with. Either way,
+could also change what the checksum is computed with (3.11 kept it, so the same `.ini`
+files work on 3.10.1 and 3.11). Either way,
 [`tools/sign_scripts.py`](tools/README.md) re-signs it using an MPC firmware image
-**you** supply. Firmware images are never included in or committed to this repo.
+**you** supply, or the MPC program copied off your own MPC (`--binary`). Neither is ever
+included in or committed to this repo.
 Editing `.ini` fields such as port names needs no re-signing, and neither does
 changing the fader takeover or the Push 2's theme: those live in `settings.txt` on the
 MPC, not in the `.lua`.
@@ -235,8 +274,8 @@ the repo, so this is only for changing the helper.
 ```
 install.sh / install.bat / install.ps1   installers (macOS+Linux / Windows)
 CONTRIBUTING.md                          how to propose a change; what a pull request needs
-controllers/<controller>/                one folder per controller: apc-mini-mk2, push-2
-  <script>.lua     the controller script (apcMiniMk2.lua, push2.lua)
+controllers/<controller>/                one folder per controller: apc-mini-mk2, push-2, mpk-mini-plus
+  <script>.lua     the controller script (apcMiniMk2.lua, push2.lua, mpkMiniPlusTransport.lua)
   <script>.ini     its signed descriptor (ports + script + checksum)
   device.ini       unsigned template, used only when re-signing
   device.conf      what the installer needs: name, folder on the MPC, script, settings
@@ -252,7 +291,7 @@ tests/
   lib/mpc_stub.lua a stand-in for the MPC's script environment
   <controller>/    that controller's tests
 tools/
-  sign_scripts.py  re-sign after editing a .lua (needs your own firmware image)
+  sign_scripts.py  re-sign after editing a .lua (needs your own firmware image or MPC program)
   mpc_midi.py      send MIDI to / record MIDI from a controller plugged into the MPC
 docs/
   mpc-controller-scripts.md  the MPC's Lua controller API, as far as it's known
@@ -284,6 +323,12 @@ docs/
   a sequence plays on a keys track are not shown.
 - Fixed Length, Convert and Accent do nothing, and nothing puts an insert effect on a
   track.
+
+**MPK mini Plus** (more in its [guide](controllers/mpk-mini-plus/README.md#not-done-yet))
+
+- No lights on the MPK's Play and Rec buttons.
+- The knobs always drive Q1–Q8, whichever Q-Link bank the MPC shows: a script can't read
+  which bank that is.
 
 ## Contributing
 

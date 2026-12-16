@@ -48,7 +48,9 @@ Easiest: double-click install.bat. Or, from PowerShell in this folder:
                 the devices that are already on the MPC.
 
 The MPC must have Developer SSH access turned on (see README.md). For each device the
-script copies two files to /nvme/MPC Documents/Devices/<device folder>/ on the MPC (for
+script copies two files to <MPC Documents>/Devices/<device folder>/ on the MPC, where
+<MPC Documents> is /nvme/MPC Documents (MPC XL, Live III) or /storage/MPC Documents (MPC
+One+), whichever the MPC has (for
 the APC mini mk2 also a small settings.txt holding the fader takeover; for the Push 2
 its settings.txt, if -Theme or -PlayColour is given). The MPC loads them the next time
 its software starts.
@@ -81,9 +83,12 @@ $ErrorActionPreference = 'Stop'
 # Remote commands below use only single quotes: Windows PowerShell 5.1 mangles double
 # quotes inside arguments passed to native programs like ssh.
 $Controllers = Join-Path $PSScriptRoot 'controllers'   # one folder per device
-$DevicesDir = '/nvme/MPC Documents/Devices'            # where the MPC looks for scripts
+# Where MPC Documents is: /nvme on the MPC XL and Live III, /storage on the MPC One+ (which has
+# no /nvme). The first one the MPC has is used; scripts go in its Devices folder.
+$DocsCandidates = @('/nvme/MPC Documents', '/storage/MPC Documents')
+$DevicesDir = "$($DocsCandidates[0])/Devices"         # set from what the MPC has, once connected
 $Stage = '/tmp/mpc-devices-install'
-$TestedVersions = @('3.10.1.12')
+$TestedVersions = @('3.10.1.12', '3.11.0.12')
 $TestedModels = @('MPC XL', 'MPC Live III')
 $Takeovers = @('pickup', 'scaled', 'jump')
 $DefaultTakeover = 'pickup'                 # fader takeover on a first install
@@ -267,11 +272,17 @@ $SshOpts = @('-o', 'ConnectTimeout=10')
 Write-Host "Connecting to $Target ..."
 $probeCmd = "printf 'version='; cat /usr/share/Akai/SME0/VERSION 2>/dev/null; echo; " +
             "printf 'model='; tr -d '\000' < /sys/firmware/devicetree/base/model 2>/dev/null; echo; " +
-            "if [ -d '/nvme/MPC Documents' ]; then echo docs=yes; else echo docs=no; fi; "
+            "if false; then :; "
+foreach ($docs in $DocsCandidates) { $probeCmd += "elif [ -d '$docs' ]; then echo 'docs=$docs'; " }
+$probeCmd += 'fi; '
+# Which MPC Documents is in use isn't known until the answer comes back, so a device counts as
+# installed, and its settings are read, wherever it is.
 foreach ($d in $Devices) {
-  $probeCmd += "if [ -d '$($d.Dest)' ]; then echo 'installed.$($d.Id)=yes'; else echo 'installed.$($d.Id)=no'; fi; "
+  $tests = ($DocsCandidates | ForEach-Object { "[ -d '$_/Devices/$($d.Folder)' ]" }) -join ' || '
+  $probeCmd += "if $tests; then echo 'installed.$($d.Id)=yes'; else echo 'installed.$($d.Id)=no'; fi; "
   if ($d.TakesTakeover) {
-    $probeCmd += "printf 'takeover.$($d.Id)='; grep -i -o -E '^ *faderTakeover *= *.?(pickup|scaled|jump)' '$($d.Dest)/settings.txt' 2>/dev/null | " +
+    $files = ($DocsCandidates | ForEach-Object { "'$_/Devices/$($d.Folder)/settings.txt'" }) -join ' '
+    $probeCmd += "printf 'takeover.$($d.Id)='; cat $files 2>/dev/null | grep -i -o -E '^ *faderTakeover *= *.?(pickup|scaled|jump)' | " +
                  "grep -i -o -E '(pickup|scaled|jump)`$' | head -n 1; echo; "
   }
 }
@@ -288,9 +299,12 @@ $Version = Field $probe 'version'
 $Model = Field $probe 'model'
 Write-Host "Found: $Model, MPC OS $Version"
 if (-not $Version) { Fail "$MpcHost doesn't look like an Akai MPC (no MPC OS version found)." }
-if ((Field $probe 'docs') -ne 'yes') {
-  Fail "no '/nvme/MPC Documents' on this MPC. Only Gen2 MPCs (e.g. MPC XL, Live III) are supported so far."
+$Docs = Field $probe 'docs'
+if (-not $Docs) {
+  Fail "no MPC Documents on this MPC (looked in $($DocsCandidates -join ', ')). Only Gen2 MPCs (e.g. MPC XL, Live III, One+) are supported so far."
 }
+$DevicesDir = "$Docs/Devices"
+foreach ($d in $Devices) { $d.Dest = "$DevicesDir/$($d.Folder)" }
 foreach ($d in $Devices) { $d.Installed = ((Field $probe "installed.$($d.Id)") -eq 'yes') }
 $OnMpc = @($Devices | Where-Object { $_.Installed })
 $Signed = @($Devices | Where-Object { $_.Ready -eq 'yes' })

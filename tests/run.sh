@@ -11,8 +11,9 @@
 #   - the signed <script>.ini is there and names the script,
 #   - the script still matches tests/<id>/pin.sha256, if the device has one (a pin marks a
 #     script that was validated on hardware: change it only after re-signing and re-testing),
-#   - the checksum in the .ini is right for the .lua, if MPC_IMG is set to a stock
-#     MPC OS 3.10.1 Gen2 firmware image (this is the only check that needs the image),
+#   - the checksum in the .ini is right for the .lua, if MPC_IMG is set to a stock MPC OS
+#     Gen2 firmware image, or MPC_BIN to the MPC program (/usr/bin/MPC) copied off an MPC
+#     (the only check that needs either; 3.10.1.12 and 3.11.0.12 check scripts the same way),
 #   - every tests/<id>/*_test.lua and *_test.sh passes,
 #   - a device's helper program for the MPC, if it has one, is built from its current sources.
 #
@@ -35,6 +36,14 @@ sha256() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'
   else shasum -a 256 "$1" | awk '{print $1}'; fi
 }
+# Python 3 for the checksum check. "python3" first; on Windows that name can be a stand-in that
+# only opens the Microsoft Store, so a candidate counts only if it really runs.
+PYTHON=""
+for c in python3 python; do
+  if command -v "$c" >/dev/null 2>&1 && "$c" -c 'import sys; sys.exit(sys.version_info < (3, 10))' >/dev/null 2>&1; then
+    PYTHON="$c"; break
+  fi
+done
 conf() { sed -n "s/^$2=//p" "$1" | head -n 1 | tr -d '\r'; }
 
 if [ $# -gt 0 ]; then IDS="$*"; else
@@ -74,8 +83,10 @@ for id in $IDS; do
     else echo "  FAIL $script.lua changed (pin $want, now $got)"; bad=1; fi
   fi
 
-  if [ -n "${MPC_IMG:-}" ] && [ -f "$ini" ]; then
-    if python3 -I tools/sign_scripts.py --check --img "$MPC_IMG" "$dir" 2>&1 | sed 's/^/  /'; then
+  if { [ -n "${MPC_IMG:-}" ] || [ -n "${MPC_BIN:-}" ]; } && [ -f "$ini" ]; then
+    if [ -n "${MPC_BIN:-}" ]; then source_arg=(--binary "$MPC_BIN"); else source_arg=(--img "$MPC_IMG"); fi
+    if [ -z "$PYTHON" ]; then echo "  FAIL checksum check: python not found"; bad=1
+    elif "$PYTHON" -I tools/sign_scripts.py --check "${source_arg[@]}" "$dir" 2>&1 | sed 's/^/  /'; then
       echo "  ok   checksum matches the script"
     else echo "  FAIL checksum check"; bad=1; fi
   fi

@@ -26,7 +26,8 @@ its own: most of the compatibility table is still "untested".
 2. **An edited `.lua` is re-signed,** and its `.ini` is in the same pull request. The
    MPC ignores a script whose checksum doesn't match, without saying so. Sign with
    [`tools/sign_scripts.py`](tools/README.md) and your own firmware image, then run
-   `MPC_IMG=<your image> tests/run.sh`, which checks the signature too.
+   `MPC_IMG=<your image> tests/run.sh` (or `MPC_BIN=<the MPC program copied off your MPC>`),
+   which checks the signature too.
 3. **It says what was tried on hardware.** Name the MPC model and OS version, what you
    pressed and what happened, and what you could not try. "Untested on an MPC" is an
    acceptable answer for some changes, as long as it is said.

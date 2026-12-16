@@ -49,7 +49,9 @@
 #   -h, --help     show this help
 #
 # The MPC must have Developer SSH access turned on (see README.md). For each device the
-# script copies two files to /nvme/MPC Documents/Devices/<device folder>/ on the MPC
+# script copies two files to <MPC Documents>/Devices/<device folder>/ on the MPC, where
+# <MPC Documents> is /nvme/MPC Documents (MPC XL, Live III) or /storage/MPC Documents (MPC
+# One+), whichever the MPC has
 # (for the APC mini mk2 also a small settings.txt holding the fader takeover; for the
 # Push 2 its settings.txt, if --theme or --play-colour is given). The MPC loads them the
 # next time its software starts.
@@ -63,9 +65,12 @@ set -euo pipefail
 # ---- settings ---------------------------------------------------------------------
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONTROLLERS="$ROOT/controllers"                         # one folder per device
-DEVICES_DIR="/nvme/MPC Documents/Devices"               # where the MPC looks for scripts
+# Where MPC Documents is: /nvme on the MPC XL and Live III, /storage on the MPC One+ (which has
+# no /nvme). The first one the MPC has is used; scripts go in its Devices folder.
+DOCS_CANDIDATES=("/nvme/MPC Documents" "/storage/MPC Documents")
+DEVICES_DIR="${DOCS_CANDIDATES[0]}/Devices"             # set from what the MPC has, once connected
 STAGE="/tmp/mpc-devices-install"                        # upload area (path has no spaces)
-TESTED_VERSIONS="3.10.1.12"                             # MPC OS builds it's verified on
+TESTED_VERSIONS="3.10.1.12 3.11.0.12"                       # MPC OS builds it's verified on
 TESTED_MODELS="MPC XL, MPC Live III"
 DEFAULT_TAKEOVER="pickup"                               # fader takeover on a first install
 
@@ -366,15 +371,27 @@ SSH_OPTS=(-o ConnectTimeout=10)
 probe_script="
   printf 'version=%s\n' \"\$(cat /usr/share/Akai/SME0/VERSION 2>/dev/null)\"
   printf 'model=%s\n' \"\$(tr -d '\\000' < /sys/firmware/devicetree/base/model 2>/dev/null)\"
-  if [ -d '/nvme/MPC Documents' ]; then echo docs=yes; else echo docs=no; fi"
+  if false; then :"
+for docs in "${DOCS_CANDIDATES[@]}"; do
+  probe_script="$probe_script
+  elif [ -d '$docs' ]; then echo 'docs=$docs'"
+done
+probe_script="$probe_script
+  fi"
+# Which MPC Documents is in use isn't known until the answer comes back, so a device counts as
+# installed, and its settings are read, wherever it is.
 i=0
 while [ $i -lt $N ]; do
-  dest="$DEVICES_DIR/${D_FOLDER[$i]}"
+  tests=""; files=""
+  for docs in "${DOCS_CANDIDATES[@]}"; do
+    tests="${tests:+$tests || }[ -d '$docs/Devices/${D_FOLDER[$i]}' ]"
+    files="$files '$docs/Devices/${D_FOLDER[$i]}/settings.txt'"
+  done
   probe_script="$probe_script
-  if [ -d '$dest' ]; then echo 'installed.${D_ID[$i]}=yes'; else echo 'installed.${D_ID[$i]}=no'; fi"
+  if $tests; then echo 'installed.${D_ID[$i]}=yes'; else echo 'installed.${D_ID[$i]}=no'; fi"
   if takes_takeover $i; then
     probe_script="$probe_script
-  printf 'takeover.${D_ID[$i]}=%s\n' \"\$(grep -i -o -E '^ *faderTakeover *= *.?(pickup|scaled|jump)' '$dest/settings.txt' 2>/dev/null | grep -i -o -E '(pickup|scaled|jump)\$' | head -n 1)\""
+  printf 'takeover.${D_ID[$i]}=%s\n' \"\$(cat$files 2>/dev/null | grep -i -o -E '^ *faderTakeover *= *.?(pickup|scaled|jump)' | grep -i -o -E '(pickup|scaled|jump)\$' | head -n 1)\""
   fi
   i=$((i + 1))
 done
@@ -390,10 +407,12 @@ echo "Found: ${MODEL:-unknown model}, MPC OS ${VERSION:-unknown}"
 if [ -z "$VERSION" ]; then
   die "${HOST} doesn't look like an Akai MPC (no MPC OS version found)."
 fi
-if [ "$(field docs)" != yes ]; then
-  die "no '/nvme/MPC Documents' on this MPC. Only Gen2 MPCs (e.g. MPC XL, Live III) are
-       supported so far."
+DOCS=$(field docs)
+if [ -z "$DOCS" ]; then
+  die "no MPC Documents on this MPC (looked in ${DOCS_CANDIDATES[*]}). Only Gen2 MPCs
+       (e.g. MPC XL, Live III, One+) are supported so far."
 fi
+DEVICES_DIR="$DOCS/Devices"
 
 N_INSTALLED=0; N_READY=0; ONLY_READY=-1; ONLY_INSTALLED=-1
 i=0
