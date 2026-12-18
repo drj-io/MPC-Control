@@ -39,6 +39,12 @@
 #                  Without --theme / --play-colour the Push 2's settings on the MPC are left
 #                  as they are. Given without --device, they mean --device push-2.
 #   --uninstall    remove device scripts from the MPC instead of installing them
+#   --probe        for a device whose helper can check it (the Maschine JAM): with the device
+#                  plugged into the MPC and someone at it, the helper asks them to press,
+#                  touch and look at it, here on this terminal, and writes all it finds into
+#                  <device>-report-<date>.txt in the current folder, with the helper's log and
+#                  the script's lines from the MPC's log. Install the device first. Nothing
+#                  is installed or restarted, apart from the helper itself.
 #   --restart      restart the MPC software afterwards without asking
 #                  (UNSAVED WORK ON THE MPC IS LOST - save first)
 #   --no-restart   don't restart and don't ask
@@ -137,6 +143,7 @@ sha256() {
 D_ID=(); D_NAME=(); D_FOLDER=(); D_SCRIPT=(); D_SETTINGS=(); D_HINT=()
 D_THEMES=()      # the device's theme names, space-separated; empty if it has no themes
 D_HELPER=()      # the name of the device's helper program for the MPC; empty if it has none
+D_PROBE=()       # yes/no: the helper's script has a "probe" command (probe=yes in device.conf)
 D_HELPER_BUILT=()  # yes/no: the program itself is in the device's folder here (it is built, not written)
 D_READY=()       # "yes", or why it can't be installed from this copy of the project
 D_INSTALLED=()   # yes/no, from the MPC
@@ -147,14 +154,14 @@ N=0
 conf() { sed -n "s/^$2=//p" "$1" | head -n 1 | tr -d '\r' | sed 's/[[:space:]]*$//'; }
 
 load_devices() {
-  local dir id file name folder script settings hint ready i themes helper built
+  local dir id file name folder script settings hint ready i themes helper built probe
   for dir in "$CONTROLLERS"/*/; do
     file="${dir}device.conf"
     [ -f "$file" ] || continue
     id=$(basename "$dir")
     name=$(conf "$file" name); folder=$(conf "$file" folder); script=$(conf "$file" script)
     settings=$(conf "$file" settings); hint=$(conf "$file" hint); themes=$(conf "$file" themes)
-    helper=$(conf "$file" helper)
+    helper=$(conf "$file" helper); probe=$(conf "$file" probe)
     # The folder name ends up in "rm -rf" on the MPC, and the script name in file names and
     # log searches: refuse anything but plain names.
     case "$id" in ""|*[!a-z0-9-]*) die "controllers/$id: a device folder's name may only have a-z, 0-9 and -" ;; esac
@@ -171,6 +178,8 @@ load_devices() {
     case "$themes" in *[!a-z0-9\ -]*) die "$file: themes= may only have names of a-z, 0-9 and -, with spaces between" ;; esac
     # The helper's name is a file name and a service name on the MPC.
     case "$helper" in *[!a-z0-9-]*|-*) die "$file: helper= may only have a-z, 0-9 and -" ;; esac
+    case "$probe" in ""|no) probe=no ;; yes) [ -n "$helper" ] || die "$file: probe=yes needs a helper=" ;;
+                     *) die "$file: probe= is yes or no" ;; esac
     built=no
     if [ -n "$helper" ]; then
       [ -f "${dir}${helper}.sh" ] || die "$file: helper=$helper, but there is no ${dir}${helper}.sh"
@@ -192,7 +201,7 @@ load_devices() {
     fi
     D_ID[$N]="$id"; D_NAME[$N]="$name"; D_FOLDER[$N]="$folder"; D_SCRIPT[$N]="$script"
     D_SETTINGS[$N]="$settings"; D_HINT[$N]="$hint"; D_READY[$N]="$ready"; D_THEMES[$N]="$themes"
-    D_HELPER[$N]="$helper"; D_HELPER_BUILT[$N]="$built"
+    D_HELPER[$N]="$helper"; D_HELPER_BUILT[$N]="$built"; D_PROBE[$N]="$probe"
     D_INSTALLED[$N]=no; D_SEL[$N]=0
     N=$((N + 1))
   done
@@ -214,6 +223,7 @@ count_selected() { local i=0 n=0; while [ $i -lt $N ]; do [ "${D_SEL[$i]}" = 1 ]
 takes_takeover() { [ "${D_SETTINGS[$1]}" = faderTakeover ]; }
 has_themes() { [ -n "${D_THEMES[$1]}" ]; }
 has_helper() { [ -n "${D_HELPER[$1]}" ]; }
+can_probe() { [ "${D_PROBE[$1]}" = yes ]; }
 helper_built() { [ "${D_HELPER_BUILT[$1]}" = yes ]; }
 # <helper>.so: the library the device's script loads to start the helper on the MPC by itself.
 helper_lib() { has_helper "$1" && [ -f "$CONTROLLERS/${D_ID[$1]}/${D_HELPER[$1]}.so" ]; }
@@ -280,7 +290,7 @@ choose_devices() {
 
 # ---- arguments --------------------------------------------------------------------
 HOST="${MPC_HOST:-}"; UNINSTALL=0; RESTART=ask; YES=0; TAKEOVER=""; TAKEOVER_GIVEN=0
-WANT_IDS=""; ALL=0; LIST=0; THEME=""; PLAY=""; PLAY_GIVEN=0
+WANT_IDS=""; ALL=0; LIST=0; THEME=""; PLAY=""; PLAY_GIVEN=0; PROBE=0
 while [ $# -gt 0 ]; do
   case "$1" in
     -d|--device)  [ $# -ge 2 ] || die "$1 needs a device ID (see --list)"
@@ -299,6 +309,7 @@ while [ $# -gt 0 ]; do
                   PLAY="$2"; PLAY_GIVEN=1; shift ;;
     --play-colour=*|--play-color=*) PLAY="${1#*=}"; PLAY_GIVEN=1 ;;
     --uninstall)  UNINSTALL=1 ;;
+    --probe)      PROBE=1 ;;
     --restart)    RESTART=yes ;;
     --no-restart) RESTART=no ;;
     -y|--yes)     YES=1 ;;
@@ -330,6 +341,29 @@ fi
 LOOK_GIVEN=0
 if [ -n "$THEME" ] || [ "$PLAY_GIVEN" = 1 ]; then LOOK_GIVEN=1; fi
 [ "$LOOK_GIVEN" = 0 ] || [ "$UNINSTALL" = 0 ] || die "--theme and --play-colour can't be used with --uninstall"
+
+# --probe: one device, whose helper can check it.
+PROBE_DEVICE=-1
+if [ "$PROBE" = 1 ]; then
+  [ "$UNINSTALL" = 0 ] && [ "$ALL" = 0 ] && [ "$LOOK_GIVEN" = 0 ] && [ "$TAKEOVER_GIVEN" = 0 ] \
+    || die "--probe goes with --device only"
+  probe_ids=""
+  i=0; while [ $i -lt $N ]; do can_probe $i && probe_ids="$probe_ids ${D_ID[$i]}"; i=$((i + 1)); done
+  [ -n "$probe_ids" ] || die "--probe: none of these devices has a helper that can check it"
+  for id in $WANT_IDS; do
+    i=$(index_of "$id") || die "unknown device '$id'. Devices: $(id_list)"
+    can_probe $i || die "--probe: $id can't be checked this way (only:$probe_ids)"
+    [ "$PROBE_DEVICE" = -1 ] || [ "$PROBE_DEVICE" = "$i" ] || die "--probe: one device at a time"
+    PROBE_DEVICE=$i
+  done
+  if [ "$PROBE_DEVICE" = -1 ]; then
+    set -- $probe_ids
+    [ $# = 1 ] || die "--probe: say which device with --device (one of:$probe_ids)"
+    PROBE_DEVICE=$(index_of "$1")
+  fi
+  [ -t 0 ] && [ -t 1 ] || die "--probe asks questions: run it in a terminal"
+  WANT_IDS=""
+fi
 
 # --device: every ID must be a device; to install, it must also be signed.
 EXPLICIT=0
@@ -393,6 +427,48 @@ fi
 if [ "$(field docs)" != yes ]; then
   die "no '/nvme/MPC Documents' on this MPC. Only Gen2 MPCs (e.g. MPC XL, Live III) are
        supported so far."
+fi
+
+# ---- probe ------------------------------------------------------------------------
+# The device's helper checks it with someone at it, over this terminal (ssh -t), and what it
+# finds goes into a report file here, with the helper's log and the script's.
+if [ "$PROBE" = 1 ]; then
+  i=$PROBE_DEVICE
+  dest="$DEVICES_DIR/${D_FOLDER[$i]}"; helper="${D_HELPER[$i]}"; script="${D_SCRIPT[$i]}"
+  [ "$(field "installed.${D_ID[$i]}")" = yes ] \
+    || die "${D_NAME[$i]} isn't on this MPC yet: install it first (./install.sh --device ${D_ID[$i]} $HOST)"
+  REPORT="$PWD/${D_ID[$i]}-report-$(date +%Y%m%d-%H%M%S).txt"
+  {
+    echo "${D_NAME[$i]}: probe report, $(date '+%Y-%m-%d %H:%M:%S %z')"
+    echo "MPC: ${MODEL:-unknown model}, MPC OS ${VERSION}"
+    echo "Project: $(git -C "$ROOT" describe --always --dirty 2>/dev/null || echo 'not a git copy')"
+    echo
+  } > "$REPORT"
+  echo
+  echo "The ${D_NAME[$i]}'s helper will ask you to press, touch and look at it. Plug it into the"
+  echo "MPC first (straight into the MPC, not through a hub). Everything goes into"
+  echo "  $REPORT"
+  echo
+  set +e
+  ssh -t "${SSH_OPTS[@]}" "$TARGET" "sh '$dest/$helper.sh' probe" 2>&1 | tee "$REPORT.part"
+  status=${PIPESTATUS[0]}
+  set -e
+  tr -d '\r' < "$REPORT.part" >> "$REPORT"; rm -f "$REPORT.part"
+  {
+    echo
+    echo "==== files the helper keeps ($dest)"
+    ssh -n "${SSH_OPTS[@]}" "$TARGET" "ls -la '$dest'; for f in '$dest'/*.json; do [ -f \"\$f\" ] && { echo \"--- \$f\"; cat \"\$f\"; }; done; true"
+    echo
+    echo "==== the helper's log (journalctl -u $helper)"
+    ssh -n "${SSH_OPTS[@]}" "$TARGET" "journalctl -u '$helper' -n 300 --no-pager -o short-iso"
+    echo
+    echo "==== the script's lines in the MPC software's log"
+    ssh -n "${SSH_OPTS[@]}" "$TARGET" "journalctl -u acvs --no-pager -o short-iso | grep -i '$script: ' | tail -n 300"
+  } >> "$REPORT" 2>&1 || true
+  echo
+  if [ "$status" = 0 ]; then echo "Done. Please send this file back: $REPORT"
+  else warn "the probe stopped early (status $status). Please send the file all the same: $REPORT"; fi
+  exit "$status"
 fi
 
 N_INSTALLED=0; N_READY=0; ONLY_READY=-1; ONLY_INSTALLED=-1

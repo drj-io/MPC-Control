@@ -723,6 +723,31 @@ them to a MIDI port of the helper's. It doesn't work for an instrument track.
   `HandleMIDINoteOff` when the Push's pad is let go (56 presses, 56 releases counted;
   none came as a note-on with velocity 0).
 
+### A helper's ports as the script's device, and the touch strip (MPC Live III, 2026-12-18)
+
+Checked for the Maschine JAM (MPC OS 3.11.0.12), with `jam-helper sim` standing in for the
+JAM: see [`protocol-ni-jam.md`](protocol-ni-jam.md).
+
+- **An `.ini` `input=`/`output=` binds a userspace sequencer port**, as it binds a USB
+  one. The helper's "Maschine JAM Control" and "Maschine JAM Lights" became the script's
+  ports, and its "JAM Keys" port (not in the `.ini`) became an ordinary MIDI input.
+- **`OnLoad` and `OnUnload` follow the ports.** Ports made while the MPC software runs: it
+  connects them and calls `OnLoad` within about 12 s. The ports taken away: `OnUnload` (the
+  script's clip-matrix aperture went away). Made again: `OnLoad` within 1 s. Ports already
+  there when the MPC software starts: `OnLoad` once the project has loaded (about 27 s).
+- **A long sysex from `SendMIDISysex` arrives whole**: the 85- and 93-byte frames (80 RGB
+  and 88 strip lights) reached the helper complete and correct.
+- **A script's top level can start a program after a power-on**: with the helper stopped,
+  a restart of the MPC software started it through `jam-helper.so` (`package.loadlib`). A
+  running helper is left alone.
+- **`mpc.controlSurface.touchStrip.Hold/Move/Release` work.** The first `Hold` in a project
+  shows "Touch FX inserted on Out 1/2" and inserts the Touch FX on the main output, as the
+  MPC's own touch strip does.
+- **Track volume's law**: with `Volume.value` at 0.1146 the mixer showed −31.6 dB, and
+  0.7098 showed +0.05 dB. That fits a gain of 2·v² (0 dB at 0.7071), not a linear gain.
+  The APC, Push and JAM scripts square their fader's position on top of that, so their
+  faders reach 0 dB at 84% of their travel, while the MPC's own fader does at 71%.
+
 ## Performance budget
 
 Each native call costs roughly one audio block (~2.9 ms), and the MPC's screen waits for

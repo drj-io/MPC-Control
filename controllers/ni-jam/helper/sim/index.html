@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maschine JAM simulator</title>
+<style>
+  :root {
+    --body: #1b1c1f; --panel: #26272b; --edge: #34363b; --label: #8d9099; --label-hi: #e6e7ea;
+    --off: #2c2d31; --cap: #3a3c42; --accent: #ff7a1a;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #0e0f11; color: var(--label-hi);
+    font: 12px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; }
+  body { display: flex; flex-direction: column; align-items: center; padding: 18px; gap: 12px;
+    user-select: none; -webkit-user-select: none; touch-action: none; }
+  header { width: min(1180px, 100%); display: flex; align-items: baseline; gap: 14px; }
+  header h1 { font-size: 15px; font-weight: 600; margin: 0; letter-spacing: .02em; }
+  header .status { color: var(--label); }
+  header .status b { color: var(--label-hi); font-weight: 600; }
+  header .spacer { flex: 1; }
+  header button { background: var(--cap); color: var(--label-hi); border: 1px solid var(--edge);
+    border-radius: 6px; padding: 5px 10px; font: inherit; cursor: pointer; }
+  header button:hover { border-color: #555; }
+
+  .jam { width: min(1180px, 100%); background: linear-gradient(180deg, #2a2b2f, var(--body));
+    border: 1px solid var(--edge); border-radius: 14px; padding: 22px;
+    display: grid; grid-template-columns: 150px 1fr 190px; gap: 22px;
+    box-shadow: 0 20px 60px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.05); }
+  .col { display: flex; flex-direction: column; gap: 14px; }
+  .group-title { color: var(--label); font-size: 10px; letter-spacing: .12em; text-transform: uppercase; }
+  .row { display: grid; gap: 6px; }
+
+  /* single-colour buttons: a cap with a light behind its label */
+  .btn { position: relative; height: 30px; border-radius: 5px; background: var(--cap);
+    border: 1px solid #222; display: flex; align-items: center; justify-content: center;
+    font-size: 10px; font-weight: 600; letter-spacing: .05em; color: #6e717a; cursor: pointer;
+    transition: color .05s, box-shadow .05s; text-align: center; padding: 0 4px; }
+  .btn .sub { position: absolute; bottom: -13px; left: 0; right: 0; font-size: 8.5px; color: #5d6068;
+    font-weight: 500; letter-spacing: .04em; pointer-events: none; }
+  .btn.down, .pad.down, .rgb.down { transform: translateY(1px); filter: brightness(1.25); }
+  .latched { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .matrix-wrap { display: flex; flex-direction: column; gap: 10px; }
+  .eight { display: grid; grid-template-columns: repeat(8, 1fr); gap: 8px; }
+  .rgb { height: 22px; border-radius: 4px; border: 1px solid #1c1c1c; background: var(--off);
+    cursor: pointer; display: flex; align-items: center; justify-content: center;
+    font-size: 10px; font-weight: 700; color: rgba(255,255,255,.35); }
+  .pads { display: grid; grid-template-columns: repeat(8, 1fr); gap: 8px; }
+  .pad { aspect-ratio: 1; border-radius: 5px; border: 1px solid #1a1a1a; background: var(--off);
+    cursor: pointer; box-shadow: inset 0 -2px 0 rgba(0,0,0,.35); }
+
+  .strips { display: grid; grid-template-columns: repeat(8, 1fr); gap: 8px; margin-top: 4px; }
+  .strip { position: relative; height: 150px; border-radius: 6px; background: #17181a;
+    border: 1px solid #101010; padding: 5px 9px; display: flex; flex-direction: column-reverse;
+    gap: 3px; cursor: ns-resize; }
+  .strip i { flex: 1; border-radius: 2px; background: #222326; }
+  .strip .finger { position: absolute; left: 3px; right: 3px; height: 4px; border-radius: 2px;
+    background: rgba(255,255,255,.85); pointer-events: none; display: none; }
+  .strip .finger.two { background: rgba(255,170,60,.9); }
+  .strip-label { text-align: center; color: var(--label); font-size: 10px; margin-top: 3px; }
+
+  .meters { display: flex; gap: 10px; justify-content: center; }
+  .meter { display: flex; flex-direction: column-reverse; gap: 3px; width: 16px; }
+  .meter i { height: 9px; border-radius: 2px; background: #222326; }
+
+  .encoder { width: 92px; height: 92px; border-radius: 50%; margin: 4px auto 0;
+    background: radial-gradient(circle at 35% 30%, #5a5c63, #2b2c30 60%, #1b1c1f);
+    border: 2px solid #141414; position: relative; cursor: grab;
+    box-shadow: 0 6px 16px rgba(0,0,0,.5); }
+  .encoder::after { content: ""; position: absolute; top: 8px; left: 50%; width: 3px; height: 16px;
+    margin-left: -1.5px; border-radius: 2px; background: #d8d9dd; transform-origin: 50% 38px;
+    transform: rotate(var(--angle, 0deg)); }
+  .encoder.touch { box-shadow: 0 0 0 3px rgba(255,122,26,.35), 0 6px 16px rgba(0,0,0,.5); }
+  .encoder.down { filter: brightness(1.3); }
+  .dpad { display: grid; grid-template-columns: repeat(3, 38px); grid-template-rows: repeat(3, 30px);
+    gap: 4px; justify-content: center; }
+
+  footer { width: min(1180px, 100%); color: var(--label); display: flex; gap: 18px; flex-wrap: wrap; }
+  footer kbd { background: var(--cap); border: 1px solid var(--edge); border-radius: 4px; padding: 0 5px;
+    color: var(--label-hi); font: inherit; }
+  #last { color: var(--label-hi); font-variant-numeric: tabular-nums; }
+  .unplugged .jam { opacity: .45; filter: grayscale(.8); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Maschine JAM simulator</h1>
+  <span class="status">on the MPC: <b id="state">connecting…</b></span>
+  <span class="spacer"></span>
+  <span id="last"></span>
+  <button id="plug">Unplug</button>
+</header>
+
+<div class="jam" id="jam">
+  <div class="col" id="left"></div>
+  <div class="matrix-wrap">
+    <div class="eight" id="scenes"></div>
+    <div class="pads" id="pads"></div>
+    <div class="eight" id="groups"></div>
+    <div class="strips" id="strips"></div>
+  </div>
+  <div class="col" id="right"></div>
+</div>
+
+<footer>
+  <span><kbd>Shift</kbd> holds SHIFT</span>
+  <span><kbd>Space</kbd> PLAY</span>
+  <span>Right-click a button to hold it down (for combinations)</span>
+  <span>Strips: drag up and down; with <kbd>Alt</kbd> it is the second finger</span>
+  <span>Encoder: scroll or drag; click to push</span>
+</footer>
+
+<script>
+"use strict";
+// The JAM's layout, as jam.go has it: the bit each control sends and the light it has.
+const PALETTE = [
+  [0,0,0],[0,0,0],[0,0,0],[0,0,0],[32,0,0],[64,0,0],[255,0,0],[255,32,16],[32,16,0],[64,16,0],[255,32,0],[255,64,32],
+  [32,48,8],[64,64,0],[255,96,0],[255,128,48],[40,56,0],[64,96,0],[255,224,0],[128,255,64],[24,40,0],[96,176,0],[96,255,0],[112,255,64],
+  [16,40,0],[56,112,0],[72,255,0],[64,255,64],[0,40,0],[0,96,0],[0,255,0],[48,255,48],[0,40,16],[0,112,32],[0,255,48],[56,255,40],
+  [0,40,40],[0,112,96],[0,255,226],[64,255,255],[0,24,48],[0,64,112],[0,96,255],[40,160,255],[0,0,40],[0,0,128],[0,0,255],[40,104,255],
+  [8,0,44],[32,0,128],[40,0,255],[48,88,255],[24,0,40],[72,0,128],[104,0,255],[88,80,255],[32,0,48],[96,0,96],[255,0,128],[255,64,160],
+  [32,0,16],[90,0,48],[255,0,64],[255,40,104],[40,0,8],[112,0,16],[255,0,16],[255,48,56],[40,40,40],[96,96,96],[226,226,226],[160,255,255]];
+const B = { SONG:0, STEP:9, PADMODE:10, CLEAR:11, DUPLICATE:12, UP:13, LEFT:14, RIGHT:15, DOWN:16, NOTEREPEAT:17,
+  MST:90, GRP:91, IN:92, CUE:93, BROWSE:94, MACRO:95, LEVEL:96, AUX:97, CONTROL:98, AUTO:99, PERFORM:100, NOTES:101,
+  LOCK:102, TUNE:103, SWING:104, SHIFT:105, PLAY:106, REC:107, PAGELEFT:108, PAGERIGHT:109, TEMPO:110, GRID:111,
+  SOLO:112, MUTE:113, SELECT:114, ENCTOUCH:115, ENCPUSH:116 };
+const MONO = { SONG:0, STEP:1, PADMODE:2, CLEAR:3, DUPLICATE:4, UP:5, LEFT:6, RIGHT:7, DOWN:8, NOTEREPEAT:9,
+  MST:10, GRP:11, IN:12, CUE:14, BROWSE:16, MACRO:17, LEVEL:18, AUX:19, CONTROL:20, AUTO:21, PERFORM:22, NOTES:23,
+  LOCK:24, TUNE:25, SWING:26, SHIFT:27, PLAY:28, REC:29, PAGELEFT:30, PAGERIGHT:31, TEMPO:32, GRID:33, SOLO:34,
+  MUTE:35, SELECT:36 };
+
+const down = new Set();        // bits held
+const latched = new Set();     // bits held by a right-click
+let encoder = 0;               // 0-15
+const fingers = Array.from({length: 8}, () => [0, 0]);
+const monoEls = {}, rgbEls = [], stripEls = [], meterEls = [[], []];
+
+const hex = b => Array.from(b, x => x.toString(16).padStart(2, "0")).join("");
+let queue = Promise.resolve();
+function post(path, body) {        // in order: a press never overtakes its release
+  queue = queue.then(() => fetch(path, { method: "POST", body }).catch(() => {}));
+}
+function sendButtons() {
+  const r = new Uint8Array(17);
+  r[0] = 0x01; r[1] = encoder & 15;
+  for (const bit of new Set([...down, ...latched])) r[2 + (bit >> 3)] |= 1 << (bit & 7);
+  post("/input", hex(r));
+}
+function sendStrips() {
+  const r = new Uint8Array(49);
+  r[0] = 0x02;
+  fingers.forEach((f, s) => f.forEach((pos, k) => {
+    r[1 + 6*s + 2 + 2*k] = pos & 255; r[1 + 6*s + 3 + 2*k] = pos >> 8;
+  }));
+  post("/input", hex(r));
+}
+function note(text) { document.getElementById("last").textContent = text; }
+
+// A button: down while the pointer is, or held with a right-click.
+function pressable(el, bit, name) {
+  el.addEventListener("pointerdown", e => {
+    if (e.button !== 0) return;
+    el.setPointerCapture(e.pointerId);
+    down.add(bit); el.classList.add("down"); sendButtons(); note(name + " down");
+  });
+  const up = () => { if (!down.has(bit)) return; down.delete(bit); el.classList.remove("down"); sendButtons(); };
+  el.addEventListener("pointerup", up);
+  el.addEventListener("pointercancel", up);
+  el.addEventListener("contextmenu", e => {
+    e.preventDefault();
+    if (latched.has(bit)) latched.delete(bit); else latched.add(bit);
+    el.classList.toggle("latched", latched.has(bit));
+    sendButtons(); note(name + (latched.has(bit) ? " held" : " let go"));
+  });
+}
+function button(parent, key, label, sub) {
+  const el = document.createElement("div");
+  el.className = "btn"; el.textContent = label;
+  if (sub) { const s = document.createElement("span"); s.className = "sub"; s.textContent = sub; el.appendChild(s); }
+  parent.appendChild(el);
+  pressable(el, B[key], label);
+  if (MONO[key] !== undefined) monoEls[MONO[key]] = el;
+  return el;
+}
+function section(parent, title, cols, buttons) {
+  const t = document.createElement("div"); t.className = "group-title"; t.textContent = title; parent.appendChild(t);
+  const row = document.createElement("div"); row.className = "row";
+  row.style.gridTemplateColumns = `repeat(${cols}, 1fr)`; row.style.rowGap = "18px";
+  parent.appendChild(row);
+  buttons.forEach(([key, label, sub]) => button(row, key, label, sub));
+}
+
+// Left: the note input section, solo and mute, the transport.
+const left = document.getElementById("left");
+section(left, "Song", 1, [["SONG", "SONG"]]);
+section(left, "Note input", 2, [["STEP", "STEP"], ["PADMODE", "PAD MODE", "KEYBOARD"], ["CLEAR", "CLEAR", "CLR AUTO"],
+  ["DUPLICATE", "DUPLICATE", "DOUBLE"], ["NOTEREPEAT", "NOTE REPEAT", "ARP"]]);
+section(left, "", 3, [["SELECT", "SELECT"], ["SOLO", "SOLO"], ["MUTE", "MUTE"]]);
+section(left, "Transport", 2, [["SHIFT", "SHIFT"], ["PLAY", "PLAY", "RESTART"], ["REC", "REC", "COUNT-IN"],
+  ["PAGELEFT", "◀", "METRO"], ["PAGERIGHT", "▶", "LOOP"], ["TEMPO", "TEMPO"], ["GRID", "GRID", "REC MODE"]]);
+
+// The matrix: scene buttons, pads, group buttons (all colour lights).
+function rgbButton(parent, cls, bit, light, label) {
+  const el = document.createElement("div"); el.className = cls; if (label) el.textContent = label;
+  parent.appendChild(el); pressable(el, bit, label || ("pad " + (bit - 17))); rgbEls[light] = el;
+}
+for (let i = 0; i < 8; i++) rgbButton(document.getElementById("scenes"), "rgb", 1 + i, i, String(i + 1));
+for (let i = 0; i < 64; i++) rgbButton(document.getElementById("pads"), "pad", 18 + i, 8 + i);
+for (let i = 0; i < 8; i++) rgbButton(document.getElementById("groups"), "rgb", 82 + i, 72 + i, "ABCDEFGH"[i]);
+
+// The smart strips: 11 lights each, counted from the bottom.
+const strips = document.getElementById("strips");
+for (let s = 0; s < 8; s++) {
+  const wrap = document.createElement("div");
+  const el = document.createElement("div"); el.className = "strip";
+  const leds = [];
+  for (let k = 0; k < 11; k++) { const i = document.createElement("i"); el.appendChild(i); leds.push(i); }
+  const marks = [0, 1].map(k => { const m = document.createElement("div"); m.className = "finger" + (k ? " two" : ""); el.appendChild(m); return m; });
+  stripEls[s] = leds;
+  const label = document.createElement("div"); label.className = "strip-label"; label.textContent = s + 1;
+  wrap.append(el, label); strips.appendChild(wrap);
+  let finger = 0;
+  const place = e => {
+    const r = el.getBoundingClientRect();
+    const y = Math.min(1, Math.max(0, (r.bottom - e.clientY) / r.height));
+    const pos = 1 + Math.round(y * 1022);
+    fingers[s][finger] = pos;
+    marks[finger].style.display = "block";
+    marks[finger].style.bottom = (y * (r.height - 6)) + "px";
+    sendStrips(); note(`strip ${s + 1} finger ${finger + 1}: ${pos}`);
+  };
+  el.addEventListener("pointerdown", e => {
+    finger = e.altKey || e.button === 2 ? 1 : 0;
+    el.setPointerCapture(e.pointerId); place(e);
+  });
+  el.addEventListener("pointermove", e => { if (el.hasPointerCapture(e.pointerId)) place(e); });
+  const lift = () => { fingers[s][finger] = 0; marks[finger].style.display = "none"; sendStrips(); };
+  el.addEventListener("pointerup", lift);
+  el.addEventListener("pointercancel", lift);
+  el.addEventListener("contextmenu", e => e.preventDefault());
+}
+
+// Right: meters and their buttons, the encoder and browse, the d-pad, the strips' modes.
+const right = document.getElementById("right");
+const meters = document.createElement("div"); meters.className = "meters";
+for (const side of [0, 1]) {
+  const m = document.createElement("div"); m.className = "meter";
+  for (let k = 0; k < 8; k++) { const i = document.createElement("i"); m.appendChild(i); meterEls[side].push(i); }
+  meters.appendChild(m);
+}
+right.appendChild(meters);
+section(right, "Level", 4, [["MST", "MST"], ["GRP", "GRP"], ["IN", "IN 1", "IN 2"], ["CUE", "CUE"]]);
+const enc = document.createElement("div"); enc.className = "encoder"; right.appendChild(enc);
+section(right, "", 1, [["BROWSE", "BROWSE"]]);
+const dpad = document.createElement("div"); dpad.className = "dpad"; right.appendChild(dpad);
+[[null], ["UP", "▲"], [null], ["LEFT", "◀"], [null], ["RIGHT", "▶"], [null], ["DOWN", "▼"], [null]].forEach(([k, l]) => {
+  if (!k) { dpad.appendChild(document.createElement("span")); return; }
+  button(dpad, k, l);
+});
+section(right, "Smart strips", 2, [["MACRO", "MACRO"], ["LEVEL", "LEVEL", "PAN"], ["AUX", "AUX", "AUX 2"], ["CONTROL", "CONTROL"],
+  ["AUTO", "AUTO"], ["PERFORM", "PERFORM", "FX SELECT"], ["NOTES", "NOTES"], ["LOCK", "LOCK"], ["TUNE", "TUNE"], ["SWING", "SWING"]]);
+
+// The encoder: scroll or drag to turn, click to push, hover to touch.
+let angle = 0;
+function turn(clicks) {
+  encoder = (encoder + clicks + 16) & 15; angle += clicks * 22.5;
+  enc.style.setProperty("--angle", angle + "deg"); sendButtons(); note(`encoder ${clicks > 0 ? "+" : ""}${clicks}`);
+}
+enc.addEventListener("wheel", e => { e.preventDefault(); turn(e.deltaY < 0 ? 1 : -1); }, { passive: false });
+enc.addEventListener("pointerenter", () => { down.add(B.ENCTOUCH); enc.classList.add("touch"); sendButtons(); });
+enc.addEventListener("pointerleave", () => { down.delete(B.ENCTOUCH); enc.classList.remove("touch"); sendButtons(); });
+let dragY = null, moved = false;
+enc.addEventListener("pointerdown", e => { enc.setPointerCapture(e.pointerId); dragY = e.clientY; moved = false; });
+enc.addEventListener("pointermove", e => {
+  if (dragY === null) return;
+  const steps = Math.trunc((dragY - e.clientY) / 8);
+  if (steps) { turn(Math.max(-7, Math.min(7, steps))); dragY = e.clientY; moved = true; }
+});
+enc.addEventListener("pointerup", () => {
+  dragY = null;
+  if (!moved) { down.add(B.ENCPUSH); enc.classList.add("down"); sendButtons();
+    setTimeout(() => { down.delete(B.ENCPUSH); enc.classList.remove("down"); sendButtons(); }, 120); note("encoder pushed"); }
+});
+
+// Keys: Shift is SHIFT, Space is PLAY.
+const keyBits = { Shift: B.SHIFT, " ": B.PLAY };
+addEventListener("keydown", e => {
+  const bit = keyBits[e.key]; if (bit === undefined || e.repeat) return;
+  e.preventDefault(); down.add(bit); sendButtons();
+  if (monoEls[bit === B.SHIFT ? MONO.SHIFT : MONO.PLAY]) monoEls[bit === B.SHIFT ? MONO.SHIFT : MONO.PLAY].classList.add("down");
+});
+addEventListener("keyup", e => {
+  const bit = keyBits[e.key]; if (bit === undefined) return;
+  down.delete(bit); sendButtons();
+  if (monoEls[bit === B.SHIFT ? MONO.SHIFT : MONO.PLAY]) monoEls[bit === B.SHIFT ? MONO.SHIFT : MONO.PLAY].classList.remove("down");
+});
+
+// The lights, as the helper writes them.
+function rgbCss(v) {
+  const c = PALETTE[v] || [0, 0, 0];
+  if (!c[0] && !c[1] && !c[2]) return null;
+  // The LEDs' low levels are hard to see on a screen: lift them a little.
+  const lift = x => Math.round(Math.min(255, x * 1.15 + 18));
+  return `rgb(${lift(c[0])},${lift(c[1])},${lift(c[2])})`;
+}
+function paintRgb(el, v) {
+  const css = rgbCss(v);
+  el.style.background = css || "";
+  el.style.boxShadow = css ? `0 0 14px ${css}66, inset 0 -2px 0 rgba(0,0,0,.25)` : "";
+}
+function paintMono(el, v) {
+  const a = v / 127;
+  el.style.color = v ? `rgba(255,255,255,${0.35 + 0.65 * a})` : "";
+  el.style.textShadow = v ? `0 0 ${4 + 8 * a}px rgba(255,255,255,${0.6 * a})` : "";
+}
+function show(report) {
+  const id = report[0], data = report.subarray(1);
+  if (id === 0x81) data.forEach((v, i) => rgbEls[i] && paintRgb(rgbEls[i], v));
+  else if (id === 0x82) data.forEach((v, i) => { const led = stripEls[Math.floor(i / 11)]?.[i % 11]; if (led) paintRgb(led, v); });
+  else if (id === 0x80) data.forEach((v, i) => {
+    if (i >= 37 && i < 53) {
+      const el = meterEls[i < 45 ? 0 : 1][(i - 37) % 8];
+      el.style.background = v ? `rgba(255,255,255,${0.25 + 0.75 * v / 127})` : "";
+      el.style.boxShadow = v ? "0 0 8px rgba(255,255,255,.5)" : "";
+    } else if (monoEls[i]) paintMono(monoEls[i], v);
+  });
+}
+function dark() {
+  show(new Uint8Array([0x81, ...new Array(80).fill(0)]));
+  show(new Uint8Array([0x82, ...new Array(88).fill(0)]));
+  show(new Uint8Array([0x80, ...new Array(53).fill(0)]));
+}
+
+let plugged = true;
+const stateEl = document.getElementById("state"), plugEl = document.getElementById("plug");
+function setPlugged(on) {
+  plugged = on;
+  document.body.classList.toggle("unplugged", !on);
+  plugEl.textContent = on ? "Unplug" : "Plug in";
+  stateEl.textContent = on ? "plugged in" : "unplugged";
+  if (!on) dark();
+}
+plugEl.addEventListener("click", () => { post("/plug", plugged ? "0" : "1"); setPlugged(!plugged); });
+fetch("/state").then(r => r.json()).then(s => setPlugged(s.plugged)).catch(() => {});
+
+function listen() {
+  const events = new EventSource("/lights");
+  events.onopen = () => { stateEl.textContent = plugged ? "plugged in" : "unplugged"; };
+  events.onmessage = e => {
+    const bytes = new Uint8Array(e.data.match(/../g).map(h => parseInt(h, 16)));
+    if (bytes.length === 1 && bytes[0] === 0) { dark(); return; }
+    show(bytes);
+  };
+  events.onerror = () => { stateEl.textContent = "no connection to the helper (retrying)"; };
+}
+listen();
+</script>
+</body>
+</html>

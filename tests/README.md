@@ -40,6 +40,9 @@ allows more).
 | `lib/mpc_stub.lua` | A stand-in for the MPC's script environment: MIDI out, input routing, properties with listeners, the clip window, tracks, sequencer, timer. It raises on anything it doesn't have, so a call to something the MPC was never seen to offer fails the test. A script's `settings.txt` is given as text (`stub.new({ settings = "theme = neon" })`); no real file is read. Also a tiny test runner |
 | `push-2/push2_test.lua` | The Push 2 script, loaded for real against the stand-in. `stub.new({ libraries = { os = … }, loadlib = … })` is what the script finds in `package.loaded` and as `package.loadlib`; by default there is neither, so a script under test can never run a program or load a library on your computer |
 | `push-2/helper_sh_test.sh` | `push2-helper.sh`, which runs the display helper on the MPC as a service, against stand-ins for `systemctl`, `systemd-run` and `pidof`: what it asks systemd for, and that it never leaves two helpers running |
+| `ni-jam/niJam_test.lua` | The Maschine JAM script against the stand-in, playing the helper's part: notes and CCs in as the helper sends them, its lights back out as sysex frames, checked byte by byte. `stub.new({ snapshots = "return {…}" })` is the `snapshots.txt` the helper keeps |
+| `ni-jam/helper_sh_test.sh` | `jam-helper.sh`, like the Push 2's, and its `probe` and `sim` commands |
+| `controllers/ni-jam/helper/*_test.go` (run by `go test`) | The helper: the JAM's USB reports in both directions (golden reports), the MIDI it makes of them, the lights, keys, strums, snapshots and the browser JAM |
 | `apc-mini-mk2/takeover_test.lua` | The APC's fader takeover rules (pickup / scaled / jump), each read from its own `fixtures/<mode>/settings.txt` |
 | `apc-mini-mk2/pin.sha256` | The sha256 of the `apcMiniMk2.lua` that was validated on hardware. If the script changes, this check fails: re-sign, re-run the hardware checklist, then update the pin |
 
@@ -52,4 +55,5 @@ allows more).
 3. Sign it (`tools/README.md`), then `tests/run.sh <id>`.
 
 These tests can't show that a call works on the real MPC. Each device also has a
-hands-on checklist: `docs/testing.md` (APC mini mk2), `docs/testing-push-2.md`.
+hands-on checklist: `docs/testing.md` (APC mini mk2), `docs/testing-push-2.md`,
+`docs/testing-ni-jam.md`.

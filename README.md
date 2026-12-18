@@ -8,6 +8,7 @@ you install the ones you own.
 |---|---|---|---|
 | **Akai APC mini mk2** | Clip launcher, drum and note pads, faders for volume / pan / sends / Q-Links | [guide](controllers/apc-mini-mk2/README.md) | ✅ tested on the MPC XL |
 | **Ableton Push 2** | Clip launcher, transport, encoders for volume / pan / sends / Q-Links, drum pads and keys in scales, the MPC's screens, plugins, presets and browser from the Push, its display in 21 themes | [guide](controllers/push-2/README.md) | 🟡 first hardware pass on the MPC XL; [details](docs/testing-push-2.md) |
+| **Native Instruments Maschine JAM** | Clip launcher, Smart Strips for volume / pan / sends / Q-Links, the MPC's touch strip, strummed chords, mixer snapshots that morph, drum pads and keys in scales | [guide](controllers/ni-jam/README.md) | 🧪 new: built without a JAM, being tested by a JAM owner; [details](docs/testing-ni-jam.md) |
 
 ## The controllers in short
 
@@ -43,22 +44,39 @@ you install the ones you own.
   helper program on the MPC draws it and plays the keys; it is installed with the
   script and starts by itself.
 
-The Push 2 is the newer of the two: what has and hasn't been tried on an MPC is in
-[`docs/testing-push-2.md`](docs/testing-push-2.md).
+### Maschine JAM
+
+- The 8×8 pads launch clips in each clip's **colour**, with pulses for playing, queued and
+  recording. Scene buttons launch rows, group buttons select tracks (with MUTE or SOLO
+  held: mute or solo them), and the arrows move the window.
+- The eight **Smart Strips** control track **volume, pan, sends**, the **Q-Links**, or the
+  current track's mix. A second finger on a strip makes fine changes.
+- **PERFORM** makes strip 1 the MPC's own **touch strip**. **NOTES** makes each strip a
+  **chord to strum** in the chosen scale.
+- **LOCK** keeps up to 64 **snapshots of the mix**: tap a pad to bring one back, at once
+  or morphing over up to 8 bars, or hold the pad and slide a strip to morph by hand.
+- **PAD MODE** gives the MPC's 16 drum pads with a velocity picker; Shift + PAD MODE
+  gives keys in a scale.
+
+The JAM has no MIDI of its own, so a small helper program on the MPC talks to it over USB.
+
+The Push 2 and the JAM are the newer ones: what has and hasn't been tried on an MPC is in
+[`docs/testing-push-2.md`](docs/testing-push-2.md) and
+[`docs/testing-ni-jam.md`](docs/testing-ni-jam.md).
 
 Each controller runs as a **device script**, a small Lua program the MPC itself loads
 when the controller is plugged in. Nothing on the MPC is patched or replaced. (The
-Push 2 adds a helper program beside its script: see [How it works](#how-it-works).)
+Push 2 and the JAM add a helper program beside their scripts: see [How it works](#how-it-works).)
 
 ## Compatibility
 
-| | APC mini mk2 | Push 2 |
-|---|---|---|
-| **MPC XL**, MPC OS 3.10.1.12 | ✅ Tested end-to-end | 🟡 First hardware pass; [what has been checked](docs/testing-push-2.md) |
-| **MPC Live III**, MPC OS 3.10.1.12 | 🟡 Should work, but untested | ❔ Untested |
-| **MPC Live III**, MPC OS 3.11.0.12 | ✅ Works; [what has been checked](docs/testing.md#mpc-os-311012--mpc-live-iii-2026-12-18) | ✅ Works; [what has been checked](docs/testing.md#mpc-os-311012--mpc-live-iii-2026-12-18) |
-| Other Gen2 MPCs (One+, Key 37/61, …) | ❔ Untested — probably works on 3.10.1.12 and 3.11.0.12; please report | ❔ Untested; please report |
-| Other MPC OS versions | ❔ Untested — the MPC may refuse to load the script (see [Signing](#editing-the-script-and-signing)) | ❔ The same |
+| | APC mini mk2 | Push 2 | Maschine JAM |
+|---|---|---|---|
+| **MPC XL**, MPC OS 3.10.1.12 | ✅ Tested end-to-end | 🟡 First hardware pass; [what has been checked](docs/testing-push-2.md) | 🧪 Being tested; [checklist](docs/testing-ni-jam.md) |
+| **MPC Live III**, MPC OS 3.10.1.12 | 🟡 Should work, but untested | ❔ Untested | ❔ Untested |
+| **MPC Live III**, MPC OS 3.11.0.12 | ✅ Works; [what has been checked](docs/testing.md#mpc-os-311012--mpc-live-iii-2026-12-18) | ✅ Works; [what has been checked](docs/testing.md#mpc-os-311012--mpc-live-iii-2026-12-18) | 🧪 Tried with a JAM in the browser only |
+| Other Gen2 MPCs (One+, Key 37/61, …) | ❔ Untested — probably works on 3.10.1.12 and 3.11.0.12; please report | ❔ Untested; please report | ❔ Untested; please report |
+| Other MPC OS versions | ❔ Untested — the MPC may refuse to load the script (see [Signing](#editing-the-script-and-signing)) | ❔ The same | ❔ The same |
 
 The installer is ✅ tested on **macOS**, and ❔ untested on **Linux** and **Windows**.
 
@@ -158,6 +176,7 @@ mode, since a client that converts line endings breaks the script.
 |---|---|---|
 | APC mini mk2 | `APC mini mk2` | `apc-mini-mk2/apcMiniMk2.ini`, `apcMiniMk2.lua` |
 | Push 2 | `Push 2` | `push-2/push2.ini`, `push2.lua`, and for the display and the keys `push2-helper`, `push2-helper.sh`, `push2-helper.so` |
+| Maschine JAM | `Maschine JAM` | `ni-jam/niJam.ini`, `niJam.lua`, `jam-helper`, `jam-helper.sh`, `jam-helper.so` (then run `sh jam-helper.sh start` in that folder over SSH, or power-cycle the MPC) |
 
 A text file named `settings.txt` in the same folder holds the choices, and is optional.
 APC mini mk2: the one line `faderTakeover = scaled` (or `jump`; without it, pickup).
@@ -168,7 +187,7 @@ Push 2: its theme and play colour (see its
 
 Each controller has a full guide (every button, the modes, what the lights mean, and
 troubleshooting): [APC mini mk2](controllers/apc-mini-mk2/README.md),
-[Push 2](controllers/push-2/README.md).
+[Push 2](controllers/push-2/README.md), [Maschine JAM](controllers/ni-jam/README.md).
 
 **APC mini mk2** quick reference:
 
@@ -212,6 +231,12 @@ on the MPC beside the Push 2 script. It draws the display from what the script r
 and plays the keys as a MIDI keyboard of its own, "Push 2 Keys". The script starts it
 through a small library that the MPC software loads
 ([details](docs/push-2-display.md)).
+
+The Maschine JAM goes further: it isn't a MIDI device at all on its own (NI's software
+on a computer makes its MIDI). Its helper program, `jam-helper`, takes the JAM over USB
+and gives the MPC MIDI ports for it, which the JAM's script uses like any controller's.
+The helper also plays the JAM's keys and strummed chords, and keeps its snapshots
+([details](docs/protocol-ni-jam.md)).
 
 More detail: [`docs/`](docs/).
 

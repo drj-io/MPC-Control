@@ -39,6 +39,12 @@ Easiest: double-click install.bat. Or, from PowerShell in this folder:
                 Without -Theme / -PlayColour the Push 2's settings on the MPC are left
                 as they are. Given without -Device, they mean -Device push-2.
   -Uninstall    remove device scripts from the MPC instead of installing them
+  -Probe        for a device whose helper can check it (the Maschine JAM): with the device
+                plugged into the MPC and someone at it, the helper asks them to press,
+                touch and look at it, here in this window, and writes all it finds into
+                <device>-report-<date>.txt in the current folder, with the helper's log and
+                the script's lines from the MPC's log. Install the device first. Nothing
+                is installed or restarted, apart from the helper itself.
   -Restart      restart the MPC software afterwards without asking
                 (UNSAVED WORK ON THE MPC IS LOST - save first)
   -NoRestart    don't restart and don't ask
@@ -71,6 +77,7 @@ param(
   [string]$Theme = '',
   [Alias('PlayColor')][string]$PlayColour = '',
   [switch]$Uninstall,
+  [switch]$Probe,
   [switch]$Restart,
   [switch]$NoRestart,
   [switch]$Yes
@@ -152,6 +159,9 @@ foreach ($dir in (Get-ChildItem -LiteralPath $Controllers -Directory | Sort-Obje
   # program itself is built, not written, so it may be missing from this copy of the project.
   $helper = [string]$conf['helper']
   if ($helper -cnotmatch '^([a-z0-9][a-z0-9-]*)?$') { Fail "${confPath}: helper= may only have a-z, 0-9 and -" }
+  $probeable = [string]$conf['probe']
+  if ($probeable -ne '' -and $probeable -ne 'yes' -and $probeable -ne 'no') { Fail "${confPath}: probe= is yes or no" }
+  if ($probeable -eq 'yes' -and $helper -eq '') { Fail "${confPath}: probe=yes needs a helper=" }
   $helperBuilt = $false
   if ($helper -ne '') {
     if (-not (Test-Path -LiteralPath (Join-Path $dir.FullName "$helper.sh"))) { Fail "${confPath}: helper=$helper, but there is no $helper.sh beside it" }
@@ -172,6 +182,7 @@ foreach ($dir in (Get-ChildItem -LiteralPath $Controllers -Directory | Sort-Obje
     TakesTakeover = ($settings -eq 'faderTakeover'); Ready = $ready
     Themes = @($themes -split ' +' | Where-Object { $_ -ne '' })   # empty: the device has no themes
     Helper = $helper; HelperBuilt = $helperBuilt                   # Helper empty: the device has none
+    CanProbe = ($probeable -eq 'yes')                              # "sh <helper>.sh probe" checks it
     # <helper>.so: the library the device's script loads to start the helper on the MPC by itself
     HelperLib = ($helper -ne '' -and (Test-Path -LiteralPath (Join-Path $dir.FullName "$helper.so")))
     Dir = $dir.FullName; Dest = "$DevicesDir/$folder"; Installed = $false; Selected = $false
@@ -239,6 +250,27 @@ if ($Theme -ne '' -and @($Devices | Where-Object { $_.Themes -contains $Theme })
 $LookGiven = ($Theme -ne '') -or $PlayGiven
 if ($LookGiven -and $Uninstall) { Fail "-Theme and -PlayColour can't be used with -Uninstall" }
 
+# -Probe: one device, whose helper can check it.
+$ProbeDevice = $null
+if ($Probe) {
+  if ($Uninstall -or $All -or $LookGiven -or $Takeover -ne '') { Fail '-Probe goes with -Device only' }
+  $probeable = @($Devices | Where-Object { $_.CanProbe })
+  if ($probeable.Count -eq 0) { Fail '-Probe: none of these devices has a helper that can check it' }
+  $probeIds = ($probeable | ForEach-Object { $_.Id }) -join ' '
+  foreach ($id in (($Device -join ',') -split ',' | Where-Object { $_ -ne '' })) {
+    $d = $Devices | Where-Object { $_.Id -eq $id.Trim() }
+    if (-not $d) { Fail "unknown device '$id'. Devices: $AllIds" }
+    if (-not $d.CanProbe) { Fail "-Probe: $id can't be checked this way (only: $probeIds)" }
+    if ($ProbeDevice -and $ProbeDevice.Id -ne $d.Id) { Fail '-Probe: one device at a time' }
+    $ProbeDevice = $d
+  }
+  if (-not $ProbeDevice) {
+    if ($probeable.Count -ne 1) { Fail "-Probe: say which device with -Device (one of: $probeIds)" }
+    $ProbeDevice = $probeable[0]
+  }
+  $Device = @()
+}
+
 # -Device: every ID must be a device; to install, it must also be signed. (Through
 # install.bat, "a,b" arrives as one word, so split on commas here.)
 $Explicit = $false
@@ -292,6 +324,47 @@ if ((Field $probe 'docs') -ne 'yes') {
   Fail "no '/nvme/MPC Documents' on this MPC. Only Gen2 MPCs (e.g. MPC XL, Live III) are supported so far."
 }
 foreach ($d in $Devices) { $d.Installed = ((Field $probe "installed.$($d.Id)") -eq 'yes') }
+
+# ---- probe ------------------------------------------------------------------------
+# The device's helper checks it with someone at it, in this window (ssh -t), and what it
+# finds goes into a report file here, with the helper's log and the script's.
+if ($Probe) {
+  $d = $ProbeDevice
+  if (-not $d.Installed) { Fail "$($d.Name) isn't on this MPC yet: install it first (-Device $($d.Id) $MpcHost)" }
+  $report = Join-Path (Get-Location).Path ("{0}-report-{1}.txt" -f $d.Id, (Get-Date -Format 'yyyyMMdd-HHmmss'))
+  $gitText = 'not a git copy'
+  if (Get-Command git -ErrorAction SilentlyContinue) {
+    $described = & git -C $PSScriptRoot describe --always --dirty 2>$null
+    if ($LASTEXITCODE -eq 0 -and $described) { $gitText = "$described" }
+  }
+  $head = @("$($d.Name): probe report, $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss zzz')",
+            "MPC: $Model, MPC OS $Version", "Project: $gitText", '')
+  [IO.File]::WriteAllLines($report, [string[]]$head)
+  Write-Host ''
+  Write-Host "The $($d.Name)'s helper will ask you to press, touch and look at it. Plug it into the"
+  Write-Host 'MPC first (straight into the MPC, not through a hub). Everything goes into'
+  Write-Host "  $report"
+  Write-Host ''
+  # What ssh shows here can't be copied as it goes (Start-Transcript misses it), so the MPC
+  # keeps a copy, fetched afterwards.
+  & ssh -t @SshOpts $Target ("{ sh '$($d.Dest)/$($d.Helper).sh' probe 2>&1; echo `$? > /tmp/probe-status; } | " +
+                             "tee /tmp/probe-answers.txt; exit `$(cat /tmp/probe-status)")
+  $status = $LASTEXITCODE
+  $more = @()
+  $more += & ssh @SshOpts $Target "cat /tmp/probe-answers.txt; rm -f /tmp/probe-answers.txt /tmp/probe-status"
+  $more += ''; $more += "==== files the helper keeps ($($d.Dest))"
+  $more += & ssh @SshOpts $Target "ls -la '$($d.Dest)' 2>&1; head -n 400 '$($d.Dest)'/*.json 2>/dev/null; true"
+  $more += ''; $more += "==== the helper's log (journalctl -u $($d.Helper))"
+  $more += & ssh @SshOpts $Target "journalctl -u '$($d.Helper)' -n 300 --no-pager -o short-iso 2>&1"
+  $more += ''; $more += "==== the script's lines in the MPC software's log"
+  $more += & ssh @SshOpts $Target "journalctl -u acvs --no-pager -o short-iso 2>&1 | grep -i '$($d.Script): ' | tail -n 300"
+  [IO.File]::AppendAllLines($report, [string[]]($more | ForEach-Object { "$_" -replace "`r", '' }))
+  Write-Host ''
+  if ($status -eq 0) { Write-Host "Done. Please send this file back: $report" }
+  else { Warn "the probe stopped early (status $status). Please send the file all the same: $report" }
+  exit $status
+}
+
 $OnMpc = @($Devices | Where-Object { $_.Installed })
 $Signed = @($Devices | Where-Object { $_.Ready -eq 'yes' })
 

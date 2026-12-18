@@ -297,10 +297,13 @@ function M.new(options)
     called("pads.Release", pad);
     env.padsHeld[pad] = nil;
   end
+  -- env.qlinkValues[i] is what qlinks[i].GetValue() answers (0..1, 0 by default).
   local qlinksMade = {};
+  env.qlinkValues = {};
   for i = 0, 15 do
     qlinksMade[i] = strict("qlinks[" .. i .. "]", { TargetName = prop("qlink.TargetName", "Q" .. (i + 1)),
-                                                     ValueString = prop("qlink.ValueString", "0%") });
+                                                     ValueString = prop("qlink.ValueString", "0%"),
+                                                     GetValue = function() return env.qlinkValues[i] or 0; end });
   end
   -- mpc.filesystem: options.filesystem = false leaves it out; "relative" refuses absolute paths
   -- (returns false, as a failed write does).
@@ -317,13 +320,24 @@ function M.new(options)
   env.heldButtons = {};
   local surface = { pads = pads, qlinks = qlinksMade };
   for _, id in ipairs({ "noteRepeat", "fullLevel", "sixteenLevel", "sounds", "erase", "main", "menu", "browser",
-                        "trackMixer", "padMixer", "matrix", "grid", "programEdit", "stop" }) do
+                        "trackMixer", "padMixer", "matrix", "grid", "programEdit", "stop", "tapTempo", "tune",
+                        "enter" }) do
     surface[id] = strict("controlSurface." .. id, {
       Hold = function() called(id .. ".Hold"); env.heldButtons[id] = true; end,
       Release = function() called(id .. ".Release"); env.heldButtons[id] = nil; end,
       Press = function() called(id .. ".Press"); end,
       DoublePress = function() called(id .. ".DoublePress"); end });
   end
+  -- The MPC's touch strip: env.touchStrip is nil while nothing holds it, else the place the
+  -- script moved it to (0..1; false before the first Move).
+  surface.touchStrip = strict("controlSurface.touchStrip", {
+    Hold = function() called("touchStrip.Hold"); env.touchStrip = false; end,
+    Move = function(x)
+      assert(type(x) == "number" and x >= 0 and x <= 1, "touchStrip.Move(0..1)");
+      called("touchStrip.Move", x);
+      env.touchStrip = x;
+    end,
+    Release = function() called("touchStrip.Release"); env.touchStrip = nil; end });
   -- The screens. RequestModeChange to a name that isn't in the list changes nothing.
   -- (The MPC gives a script no list of the names. The MPC XL took "Main Mode", "Browser",
   -- "Track Mixer" and "Track Edit" on 2026-12-10; the others are a guess from the program's text.)
@@ -646,7 +660,7 @@ function M.new(options)
     end });
   end
 
-  for _, id in ipairs({ "cursorLeft", "cursorRight" }) do
+  for _, id in ipairs({ "cursorLeft", "cursorRight", "cursorUp", "cursorDown" }) do
     surface[id] = strict("controlSurface." .. id, { Press = function()
       called(id .. ".Press");
       if browserKey(id) then return; end
@@ -657,7 +671,8 @@ function M.new(options)
   -- The whole clip matrix (not the window): env.clips["col:row"] is true where there is a clip,
   -- env.selectedSlot = { col, row } is the slot selected on the MPC.
   env.clips, env.selectedSlot = {}, { 0, 0 };
-  local clipMatrix = { StopAllClips = function() called("StopAllClips"); end };
+  local clipMatrix = { StopAllClips = function() called("StopAllClips"); end,
+                       SelectRow = function(row) called("SelectRow", row); end };
   clipMatrix.HasClip = function(col, row) return env.clips[col .. ":" .. row] == true; end
   clipMatrix.CreateClip = function(col, row) called("CreateClip", col, row); env.clips[col .. ":" .. row] = true; end
   clipMatrix.DeleteClip = function(col, row) called("DeleteClip", col, row); env.clips[col .. ":" .. row] = nil; end
@@ -748,7 +763,7 @@ function M.new(options)
   -- loadfile, the one way a script can read a file: scripts read a settings.txt from their own
   -- folder with it. env.settings (from options.settings; a test may change it) is that file's
   -- text, nil for no file. env.loadfilePaths lists what was asked for.
-  env.settings, env.loadfilePaths = options.settings, {};
+  env.settings, env.loadfilePaths, env.snapshots = options.settings, {}, options.snapshots;
   -- env.keyboard is the time the display helper's keyboard last wrote into /tmp/push2-keys.lua,
   -- on env.now's clock (nil: no such file; from options.keyboard). Asking for it isn't listed.
   env.keyboard = options.keyboard;
@@ -882,6 +897,11 @@ function M.new(options)
       return load("return " .. tostring(env.keyboard), "@" .. tostring(path), mode, chunkEnv);
     end
     env.loadfilePaths[#env.loadfilePaths + 1] = tostring(path);
+    -- A snapshots.txt beside the script (the Maschine JAM's helper writes one): env.snapshots.
+    if tostring(path):find("/snapshots%.txt$") then
+      if env.snapshots == nil then return nil, "cannot open " .. tostring(path); end
+      return load(env.snapshots, "@" .. tostring(path), mode, chunkEnv);
+    end
     if env.settings == nil or not tostring(path):find("/settings%.txt$") then
       return nil, "cannot open " .. tostring(path);
     end
