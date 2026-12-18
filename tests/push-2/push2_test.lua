@@ -2099,6 +2099,140 @@ test("the list of plugins opens at the track's own plugin: on a new track, the M
   noFailures(env);
 end);
 
+-- Hype with categories, as the helper lists them: the names of its preset files.
+local HYPE_FOLDER = "/synths/Synths/AIR Music Technology - MPC - Hype/Presets/";
+local HYPE_CATEGORIES = [[return {
+  { name = "Hype", maker = "AIR Music Technology", path = "]] .. HYPE .. [[", presets = 7, categories = {
+    { name = "", at = 0, file = "0000-Almighty.xpl", first = "Almighty" },
+    { name = "Preview", at = 1, file = "0001-Preview-Glass.xpl", first = "Glass" },
+    { name = "Bass Hard", at = 3, file = "0199-Bass Hard-Thud.xpl", first = "Thud" },
+    { name = "Pad Warm", at = 5, file = "0300-Pad Warm-Haze.xpl", first = "Haze" } } },
+  { name = "Odyssey", maker = "WayOutWare", path = "/synths/Synths/WayOutWare - MPC - Odyssey/Presets/000-Retro Lead.xpl", presets = 3 } }]];
+local HYPE_PRESETS = { "Almighty", "Glass", "Low Tide", "Thud", "Boom", "Haze", "Mist" };
+
+test("the presets' categories: the margin names the preset's, the Left and Right arrows go to the one before or after", function()
+  local env = start({ pluginFile = HYPE_CATEGORIES });
+  env.presets = { table.unpack(HYPE_PRESETS) };
+  env.mpc.tracks.currentTrack.SetPluginPresetIndex(0);
+  env:cc(CC.shift, 127); env:press(CC.addDevice); env:cc(CC.shift, 0);
+  equal(menuState(env), '{"title":"Preset","hint":"track0","items":["Previous","Next",null,"< Category","Category >",null,"Plugin","Done"],'
+        .. '"side":["Other","1 of 1","","Left, Right:","category"],"list":{"rows":["","","Almighty","Glass","Low Tide"],"at":2}}',
+        "the track's plugin is Hype: its categories, and the first preset is in none");
+  equal(light(env, CC.left), OFF, "nothing before: Left is dark");
+  equal(light(env, CC.right), GREY, "Right is lit");
+
+  -- Right: the first preset of the next category, by its number.
+  env.calls = {};
+  env:press(CC.right);
+  equal(callsText(env), "SetPluginPresetIndex 1", "the MPC is asked for preset 1");
+  check(menuState(env):find('"side":["Preview","1 of 2","","Left, Right:","category"]', 1, true), "in Preview: " .. menuState(env));
+  env:cc(CC.swing, 1);
+  check(menuState(env):find('"side":["Preview","2 of 2",', 1, true), "a Swing click on: " .. menuState(env));
+  env:press(CC.right);
+  check(menuState(env):find('"side":["Bass Hard","1 of 2",', 1, true), "Bass Hard: " .. menuState(env));
+  env:press(CC.upper + 4);
+  check(menuState(env):find('"side":["Pad Warm","1 of 2",', 1, true), "Category > as well: " .. menuState(env));
+  check(menuState(env):find('"rows":["Thud","Boom","Haze","Mist",""]', 1, true), "the list follows: " .. menuState(env));
+  equal(light(env, CC.right), OFF, "the last category: Right is dark");
+  env.calls = {};
+  env:press(CC.right);
+  equal(callsText(env), "", "and does nothing");
+  -- Left: the category before, from anywhere in this one.
+  env:cc(CC.swing, 1);
+  env:press(CC.left);
+  check(menuState(env):find('"side":["Bass Hard","1 of 2",', 1, true), "Left from Pad Warm's second: Bass Hard: " .. menuState(env));
+  env:press(CC.upper + 3);
+  check(menuState(env):find('"side":["Preview","1 of 2",', 1, true), "< Category as well: " .. menuState(env));
+  equal(env.timerMs, 300, "the page keeps following the MPC");
+
+  -- The MPC names the preset at that number otherwise: the category's file is loaded instead.
+  env.presets[4] = "Something Else";
+  env.presetPlaces = { [HYPE_FOLDER .. "0199-Bass Hard-Thud.xpl"] = 3 };
+  env.calls = {};
+  env:press(CC.right);
+  equal(callsText(env), "Load " .. HYPE_FOLDER .. "0199-Bass Hard-Thud.xpl", "the file is loaded: " .. callsText(env));
+  check(menuState(env):find('"side":["Bass Hard","1 of 2",', 1, true), "and the preset is there: " .. menuState(env));
+  check(logged(env, "push2: buttons: preset categories: a category's first preset is loaded from its file (the MPC names its preset 3 otherwise)"),
+        "the journal says why");
+  env.presets[4] = "Thud";
+
+  -- A jump by number that doesn't happen: after a moment, the file.
+  env.presetPlaces = { [HYPE_FOLDER .. "0300-Pad Warm-Haze.xpl"] = 5 };
+  env.mpc.tracks.currentTrack.SetPluginPresetIndex = function() end;
+  env.calls = {};
+  env:press(CC.right);
+  equal(callsText(env), "", "nothing yet");
+  env:tick();
+  env:tick();
+  equal(callsText(env), "Load " .. HYPE_FOLDER .. "0300-Pad Warm-Haze.xpl", "then the file: " .. callsText(env));
+  check(menuState(env):find('"side":["Pad Warm","1 of 2",', 1, true), "Pad Warm: " .. menuState(env));
+
+  -- A window open on the MPC: no file is loaded, and the MPC's screen says why.
+  env.mpc.engineMode.CurrentPopup.value = "Insert Effect Parameter Edit";
+  env.presets[4] = "Something Else";
+  env.calls = {};
+  env:press(CC.left);
+  check(callsText(env):find("close the window on the MPC first", 1, true) and not callsText(env):find("Load", 1, true),
+        "nothing is loaded: " .. callsText(env));
+  env.mpc.engineMode.CurrentPopup.value = "No Popup";
+
+  -- The track gets another plugin: its presets have no categories.
+  env.presets = { "Retro Lead", "Glass" };
+  env.mpc.tracks.currentTrack.PluginPresetIndex.value = 0;
+  env:tick();
+  equal(menuState(env), '{"title":"Preset","hint":"track0","items":["Previous","Next",null,null,null,null,"Plugin","Done"],'
+        .. '"side":["Swing knob","or arrows"],"list":{"rows":["","","Retro Lead","Glass",""],"at":2}}',
+        "Odyssey: no categories: " .. menuState(env));
+  equal(light(env, CC.left), OFF, "Left is dark");
+  equal(light(env, CC.right), OFF, "and Right");
+  env:press(CC.upper + 7);
+  noFailures(env);
+end);
+
+test("the presets' categories: a plugin chosen on the Push has its own; a list that isn't as the helper writes it has none", function()
+  local env = start({ pluginFile = HYPE_CATEGORIES });
+  env:press(CC.addTrack); env:press(CC.upper + 2);
+  env:cc(CC.swing, 127);                   -- from Odyssey to Hype
+  env:press(CC.upper + 7);
+  equal(env.plugin, "Hype", "Hype is chosen");
+  check(menuState(env):find('"side":["Other","1 of 1",', 1, true), "its categories at once: " .. menuState(env));
+
+  -- The MPC names a new track's presets late: the categories come when it does.
+  env = start({ pluginFile = HYPE_CATEGORIES });
+  env.presetsHidden = true;
+  env.presets = { table.unpack(HYPE_PRESETS) };
+  env:cc(CC.shift, 127); env:press(CC.addDevice); env:cc(CC.shift, 0);
+  check(menuState(env):find('"side":["Swing knob","or arrows"]', 1, true), "none yet: " .. menuState(env));
+  env.presetsHidden = false;
+  env:tick();
+  check(menuState(env):find('"side":["Other","1 of 1",', 1, true), "then Hype's: " .. menuState(env));
+  noFailures(env);
+
+  for what, bad in pairs({
+    ["a file in another folder"] = '"../Odyssey/Presets/000-Retro Lead.xpl"',
+    ["a project file"] = '"Song.xpj"',
+    ["a hidden file"] = '".0300-Pad Warm-Haze.xpl"',
+  }) do
+    env = start({ pluginFile = HYPE_CATEGORIES:gsub('"0300%-Pad Warm%-Haze%.xpl"', function() return bad; end) });
+    env.presets = { table.unpack(HYPE_PRESETS) };
+    env:cc(CC.shift, 127); env:press(CC.addDevice); env:cc(CC.shift, 0);
+    check(menuState(env):find('"side":["Swing knob","or arrows"]', 1, true), what .. ": no categories: " .. menuState(env));
+  end
+  for what, text in pairs({
+    ["out of order"] = HYPE_CATEGORIES:gsub("at = 3", "at = 6"),
+    ["past the end"] = HYPE_CATEGORIES:gsub("presets = 7", "presets = 5"),
+    ["no count"] = HYPE_CATEGORIES:gsub("presets = 7, ", ""),
+    ["a name that isn't text"] = HYPE_CATEGORIES:gsub('name = "Preview"', "name = 3"),
+  }) do
+    env = start({ pluginFile = text });
+    env.presets = { table.unpack(HYPE_PRESETS) };
+    env:cc(CC.shift, 127); env:press(CC.addDevice); env:cc(CC.shift, 0);
+    check(menuState(env):find('"side":["Swing knob","or arrows"]', 1, true), what .. ": no categories: " .. menuState(env));
+    check(menuState(env):find('"items":["Previous","Next",null,null,null,null,"Plugin","Done"]', 1, true), what .. ": Hype is still listed: " .. menuState(env));
+  end
+  noFailures(env);
+end);
+
 test("the list of plugins: only a preset file is ever loaded, and only onto a plugin track", function()
   -- A window is open on the MPC: Select waits, and says so.
   local env = start();

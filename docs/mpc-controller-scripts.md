@@ -1,5 +1,8 @@
 # MPC controller scripts (MPC OS 3.10.1)
 
+(MPC OS 3.11.0 is the same for everything here, as far as checked on 2026-12-18:
+[testing.md](testing.md#mpc-os-311012--mpc-live-iii-2026-12-18).)
+
 MPC OS 3.10.1 has a built-in **Lua controller-script layer** for control surfaces.
 A script is an `.ini` + `.lua` pair in a `Devices/<folder>/`. The MPC app loads it at
 start and, when a matching MIDI device is connected, runs it inside the app — so a

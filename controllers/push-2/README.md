@@ -268,6 +268,16 @@ same for the plugin track you are on.
    the middle. The same encoders and arrows step through them, and so do **Previous** and
    **Next**; each one is loaded as you reach it, so you can play it at once. **Plugin**
    goes back to the list of plugins, **Done** leaves.
+3. **Categories.** Most of the MPC's instruments sort their presets into categories (Hype:
+   Bass Hard, Pad Warm, Lead Hard…; Fabric: Pianos, Plucks, Electric Pianos…). For those
+   the right of the display names the preset's category and where in it you are
+   ("Bass Hard, 3 of 102"). The **Left / Right** arrows, and **< Category** / **Category >**
+   above the display, go to the first preset of the category before or after. Presets
+   without a category (often the first, and an Init at the end) show as **Other**. The
+   arrows follow the MPC's own order of presets, so in an expansion that comes back to a
+   category later (Ignition Keys has three runs of Pad) you meet it more than once. A few
+   instruments have no categories (Fabric Piano, Fabric Electric Piano): their presets are
+   one list, as before.
 
 Add Track or Add Device again, Scale, or one of the screen keys leaves at any point.
 

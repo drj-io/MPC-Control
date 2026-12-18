@@ -4,7 +4,7 @@
 The MPC loads a device script only if its .ini carries
     checksum = sha256(<lua bytes> + <36-byte seed>)
 where the seed is baked, obfuscated, into the MPC program. This reads the seed from a stock
-MPC OS 3.10.1 Gen2 firmware image (--img) and writes a signed .ini for each device folder. The
+MPC OS Gen2 firmware image (--img; 3.10.1 or 3.11.0) and writes a signed .ini for each device folder. The
 seed is never written to disk.
 
 A device folder holds:
@@ -15,8 +15,8 @@ For each folder this writes <script>.ini (the template plus checksum=) beside th
 that <script>.ini and <script>.lua into <MPC Documents>/Devices/<any folder>/ on the MPC.
 
 Usage:
-    python3 sign_scripts.py --img MPC-3.10.1-Gen2-update.img my-device/
-    python3 sign_scripts.py --img MPC-3.10.1-Gen2-update.img --check my-device/   (writes nothing)
+    python3 sign_scripts.py --img MPC-3.11.0-Gen2-update.img my-device/
+    python3 sign_scripts.py --img MPC-3.11.0-Gen2-update.img --check my-device/   (writes nothing)
 
 --img needs 7zz (7-Zip) to read the image's root filesystem.
 """
@@ -33,9 +33,13 @@ from pathlib import Path
 
 SEED_LENGTH = 36
 SEED_SHA256 = "fc239913b495136422dbbed00f6350f64d65e7e0cd32dbb8e1253164b6131ed3"
-# Where the seed sits in the MPC OS 3.10.1 Gen2 /usr/bin/MPC (sha256 bd55df49…0bc61aa): offset
-# and the repeating 8-byte XOR key it is obfuscated with. These differ between firmware builds.
-SEED_LOCATION = (0x5483400, bytes.fromhex("45313dd9270dbfe7"))
+# Where the seed sits in /usr/bin/MPC: offset and the repeating 8-byte XOR key it is obfuscated
+# with, one entry per known firmware build. The seed itself is the same in every build so far, so
+# a .ini signed from one image is valid on all of them; only where it sits moves.
+SEED_LOCATIONS = (
+    (0x5483400, bytes.fromhex("45313dd9270dbfe7")),   # MPC OS 3.10.1 Gen2 (MPC sha256 bd55df49…0bc61aa)
+    (0x55af650, bytes.fromhex("45313dd9270dbfe7")),   # MPC OS 3.11.0 Gen2 (MPC sha256 8afce278…790939fd)
+)
 
 XZ_MAGIC = b"\xfd7zXZ\x00"
 REQUIRED_FIELDS = ("device", "manufacturer", "input", "output", "script", "scriptVersion")
@@ -80,12 +84,12 @@ def extract_mpc_binary(img: Path) -> bytes:
 def read_seed(img: Path) -> bytes:
     """The 36-byte checksum seed, decoded from the MPC binary in a firmware image."""
     binary = extract_mpc_binary(img)
-    offset, key = SEED_LOCATION
-    decoded = bytes(b ^ key[i % 8] for i, b in enumerate(binary[offset:offset + SEED_LENGTH + 1]))
-    seed = decoded[:-1]
-    if decoded[-1:] != b"\0" or hashlib.sha256(seed).hexdigest() != SEED_SHA256:
-        sys.exit(f"{img}: couldn't read the checksum seed. Is this the MPC OS 3.10.1 Gen2 image?")
-    return seed
+    for offset, key in SEED_LOCATIONS:
+        decoded = bytes(b ^ key[i % 8] for i, b in enumerate(binary[offset:offset + SEED_LENGTH + 1]))
+        seed = decoded[:-1]
+        if decoded[-1:] == b"\0" and hashlib.sha256(seed).hexdigest() == SEED_SHA256:
+            return seed
+    sys.exit(f"{img}: couldn't read the checksum seed. Is this a stock MPC OS 3.10.1 or 3.11.0 Gen2 image?")
 
 
 def read_template(device_dir: Path) -> tuple[list[tuple[str, str]], str]:
@@ -162,7 +166,7 @@ def check_device(device_dir: Path, seed: bytes) -> bool:
 def main() -> None:
     ap = argparse.ArgumentParser(description="Sign MPC device scripts (write <script>.ini with its checksum).")
     ap.add_argument("devices", nargs="+", type=Path, help="device folder(s), each with device.ini + <script>.lua")
-    ap.add_argument("--img", required=True, type=Path, help="stock MPC OS 3.10.1 Gen2 firmware image")
+    ap.add_argument("--img", required=True, type=Path, help="stock MPC OS 3.10.1 or 3.11.0 Gen2 firmware image")
     ap.add_argument("--check", action="store_true",
                     help="write nothing: report whether each signed .ini still matches its .lua and device.ini "
                          "(exit status 1 if any doesn't)")

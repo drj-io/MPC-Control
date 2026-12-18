@@ -70,8 +70,9 @@
 --                       Plugin, MIDI, Audio, CV): one press makes that track. After Plugin: a
 --                       list of the MPC's instruments, at the new track's (default) plugin,
 --                       then the plugin's presets (see "Choosing a plugin")
---   Add Device 52       on a plugin track: the list of instruments, then the presets (Shift = the
---                       presets straight away). On any other track: the MPC's Sounds button
+--   Add Device 52       on a plugin track: the list of instruments, then the presets, by category
+--                       with Left / Right (Shift = the presets straight away). On any other
+--                       track: the MPC's Sounds button
 --   New 87              a clip in the selected empty slot (Shift = a new scene that captures what
 --                       is playing)
 --   Duplicate 88        the selected clip, copied to the next empty slot below it
@@ -2067,12 +2068,21 @@ local function defineActions()
   -- can read it: PLUGINS_FILE, Lua that returns { { name =, maker =, path = }, ... }. Nothing is
   -- read off the MPC's screen, and none of the MPC's own windows is worked.
   -- The presets of the track's plugin the MPC gives by number, so those are a list as well.
+  -- Their categories the MPC doesn't give a script, but they are in the names of the preset
+  -- files ("0199-Bass Hard-House Bass.xpl" in Hype), and the helper's list gives each plugin's
+  -- (helper/plugins.go): what each category is called, where its first preset is in the MPC's
+  -- list (from 0), and that preset's file and name. The Left and Right arrows go to the first
+  -- preset of the category before or after: by number (SetPluginPresetIndex), if the MPC names
+  -- the preset there as the list does, else by loading its file, as a plugin is chosen.
   local NO_POPUP = "No Popup";
-  local PLUGINS_FILE, MAX_PLUGINS = "/tmp/push2-plugins.lua", 500;
+  local PLUGINS_FILE, MAX_PLUGINS, MAX_CATEGORIES = "/tmp/push2-plugins.lua", 500, 200;
   local PRESET_POLL_MS = 300;
   local SEEK_TRIES = 7;     -- looks for a new track's plugin, PRESET_POLL_MS apart (about 2 s)
+  local JUMP_TICKS = 2;     -- how long a jump by number has to show, PRESET_POLL_MS apart
   local LIST_ROWS = 2;      -- rows shown above and below the chosen one
-  local chooser = nil;      -- { key =, step = "plugin" | "preset", menu =, plugins =, at =, shown = }
+  local TURN_SIDE = { "Swing knob", "or arrows" };
+  local chooser = nil;      -- { key =, step = "plugin" | "preset", menu =, plugins =, at =, shown =,
+                            --   own = the track's plugin in the list, ownTries =, jump = }
   local lastPlugin = nil;   -- the name of the plugin chosen last: where the list opens next time
 
   local function popupName()
@@ -2093,9 +2103,32 @@ local function defineActions()
     return ok and type(name) == "string" and name or "";
   end
 
+  -- The categories of a plugin's presets from its entry in the helper's list, or nil if it has
+  -- none (or anything about them is not as the helper writes it). Each file is a name in the
+  -- plugin's own folder of presets, nothing more.
+  local function readCategories(entry)
+    local presets, list = rawget(entry, "presets"), rawget(entry, "categories");
+    presets = math.type(presets) == "integer" and presets or nil;
+    if not presets or type(list) ~= "table" then return nil, presets; end
+    local out = {};
+    for i = 1, MAX_CATEGORIES do
+      local c = rawget(list, i);
+      if c == nil then break; end
+      if type(c) ~= "table" then return nil, presets; end
+      local name, at, file, first = rawget(c, "name"), rawget(c, "at"), rawget(c, "file"), rawget(c, "first");
+      if type(name) ~= "string" or math.type(at) ~= "integer" or at < 0 or at >= presets
+         or (#out > 0 and at <= out[#out].at) or type(first) ~= "string" or type(file) ~= "string"
+         or file:find("/", 1, true) or file:sub(1, 1) == "." or file:sub(-4):lower() ~= ".xpl" then
+        return nil, presets;
+      end
+      out[#out + 1] = { name = name, at = at, file = file, first = first };
+    end
+    return #out > 1 and out or nil, presets;
+  end
   -- The instruments the helper found, or nil if there is no list. The file is read as data (it
   -- is given nothing to call), and of each entry only a name and the path of a preset file are
-  -- taken: nothing else is ever handed to the MPC to load, whatever the file says.
+  -- taken (and the categories of its presets, by readCategories): nothing else is ever handed to
+  -- the MPC to load, whatever the file says.
   local function pluginList()
     local ok, chunk = pcall(loadfile, PLUGINS_FILE, "t", {});
     if not ok or type(chunk) ~= "function" then return nil; end
@@ -2109,7 +2142,9 @@ local function defineActions()
         local name, path, maker = rawget(entry, "name"), rawget(entry, "path"), rawget(entry, "maker");
         if type(name) == "string" and name ~= "" and type(path) == "string"
            and path:sub(1, 1) == "/" and path:sub(-4):lower() == ".xpl" then
-          out[#out + 1] = { name = name, path = path, maker = type(maker) == "string" and maker or "" };
+          local cats, presets = readCategories(entry);
+          out[#out + 1] = { name = name, path = path, maker = type(maker) == "string" and maker or "",
+                            cats = cats, presets = presets };
         end
       end
     end
@@ -2136,15 +2171,22 @@ local function defineActions()
   -- file, named after that preset ("0000-Awakening.xpl"). So the plugin whose first preset
   -- file is named like the track's preset 0 is the track's. If two plugins start alike, or
   -- the MPC has no preset names for the track yet, it is nil.
+  local function firstPresetName(track)
+    local ok, first = pcall(function() return tostring(track.GetPluginPresetNamePreview(0) or ""); end);
+    return ok and first or "";
+  end
+  local function startsWith(plugin, first)
+    local file = plugin.path:match("([^/]+)%.[xX][pP][lL]$") or "";
+    return file:gsub("^%d+%-", "", 1) == first or (plugin.cats and plugin.cats[1].first == first) or false;
+  end
   local function trackPluginAt(plugins)
     local track = pluginTrack();
     if not (track and plugins) then return nil; end
-    local ok, first = pcall(function() return tostring(track.GetPluginPresetNamePreview(0) or ""); end);
-    if not ok or first == "" then return nil; end
+    local first = firstPresetName(track);
+    if first == "" then return nil; end
     local found = nil;
     for i, plugin in ipairs(plugins) do
-      local file = plugin.path:match("([^/]+)%.[xX][pP][lL]$") or "";
-      if file:gsub("^%d+%-", "", 1) == first then
+      if startsWith(plugin, first) then
         if found then return nil; end
         found = i;
       end
@@ -2175,9 +2217,69 @@ local function defineActions()
     end);
     return ok and rows or nil;
   end
+  local function presetIndex(track)
+    local ok, index = pcall(function() return math.tointeger(track.PluginPresetIndex.value); end);
+    return ok and index or nil;
+  end
+  -- The categories of the track's plugin, and which of them the preset is in (0: before the
+  -- first), or nil.
+  local function categoryHere()
+    local c, track = chooser, pluginTrack();
+    local cats = c and c.own and c.own.cats;
+    local index = cats and track and presetIndex(track);
+    if not index then return nil; end
+    local here = 0;
+    for i, cat in ipairs(cats) do if cat.at <= index then here = i; end end
+    return cats, here, index;
+  end
+  -- The right margin of the presets' page: the category and where in it the preset is.
+  local function presetSide()
+    local cats, i, index = categoryHere();
+    if not cats or i == 0 then return TURN_SIDE; end
+    local cat, after = cats[i], cats[i + 1];
+    local count = (after and after.at or chooser.own.presets) - cat.at;
+    return { cat.name == "" and "Other" or cat.name, (index - cat.at + 1) .. " of " .. count, "",
+             "Left, Right:", "category" };
+  end
+  -- A category's first preset by loading its file (the way a plugin is chosen).
+  local function loadCategory(cat, why)
+    local c = chooser;
+    local folder = c and c.own and c.own.path:match("^(.*/)[^/]+$");
+    if not folder or not actions.canChoose then feedback(c and c.key .. ": no way to that category" or ""); return; end
+    note("preset categories:", "a category's first preset is loaded from its file (" .. why .. ")");
+    local popup = popupName();
+    if popup and popup ~= NO_POPUP then feedback(c.key .. ": close the window on the MPC first"); return; end
+    local loaded = false;
+    try(c.key, function() loaded = mpc.project.Load(folder .. cat.file) ~= false; end);
+    if not loaded then
+      note("the preset category " .. cat.name .. ":", "the MPC did not load " .. folder .. cat.file);
+      feedback(c.key .. ": " .. cat.first .. " did not load");
+    end
+    updateNavigation();
+  end
+  -- To the first preset of the category before (-1) or after (1) the preset's.
+  local function stepCategory(delta)
+    local cats, i = categoryHere();
+    local cat = cats and cats[i + delta];
+    local track = pluginTrack();
+    if not (cat and track) then return; end
+    local named = false;
+    pcall(function()
+      local name = tostring(track.GetPluginPresetNamePreview(cat.at) or "");
+      named = name == cat.first or name == cat.name .. "-" .. cat.first;
+    end);
+    if not named then loadCategory(cat, "the MPC names its preset " .. cat.at .. " otherwise"); return; end
+    if not pcall(function() track.SetPluginPresetIndex(cat.at); end) then
+      loadCategory(cat, "SetPluginPresetIndex did not work");
+      return;
+    end
+    chooser.jump = { cat = cat, ticks = JUMP_TICKS };
+    updateNavigation();
+  end
   local function stepPreset(steps)
     local track = pluginTrack();
     if not track or steps == 0 then return; end
+    if chooser then chooser.jump = nil; end
     try("preset", function()
       local step = steps > 0 and track.NextPluginPreset or track.PrevPluginPreset;
       for _ = 1, math.min(math.abs(steps), 4) do step(); end
@@ -2201,20 +2303,38 @@ local function defineActions()
   end
 
   local showPlugins;
-  local function showPresets()
+  -- The presets of the track's plugin. own: that plugin in the helper's list, if known (just
+  -- chosen); else it is looked for, and for a while (chooserTick) if the MPC doesn't say yet.
+  local function showPresets(own)
     local items = {
       [1] = { label = "Previous", stay = true, run = function() stepPreset(-1); end },
       [2] = { label = "Next", stay = true, run = function() stepPreset(1); end },
       [8] = { label = "Done", run = function() end },
     };
-    if actions.canChoose and pluginList() then
+    local plugins = pluginList();
+    if actions.canChoose and plugins then
       items[7] = { label = "Plugin", stay = true, run = function()
         if not showPlugins() then feedback(chooser.key .. ": no list of plugins"); end
       end };
     end
+    if not own and plugins then
+      local at = trackPluginAt(plugins);
+      own = at and plugins[at];
+    end
+    chooser.own, chooser.ownTries, chooser.jump = own, (not own and plugins) and SEEK_TRIES or nil, nil;
+    if own and own.cats then
+      items[4] = { label = "< Category", stay = true, run = function() stepCategory(-1); end };
+      items[5] = { label = "Category >", stay = true, run = function() stepCategory(1); end };
+    end
     chooser.shown = nil;
-    chooserPage("preset", { title = "Preset", hint = trackName(), side = { "Swing knob", "or arrows" },
+    chooserPage("preset", { title = "Preset", hint = trackName(), side = presetSide,
       turn = stepPreset, items = items,
+      back = function() stepCategory(-1); end, forward = function() stepCategory(1); end,
+      can = function(arrow)
+        if arrow ~= "left" and arrow ~= "right" then return nil; end
+        local cats, i = categoryHere();
+        return cats and cats[i + (arrow == "left" and -1 or 1)] ~= nil or false;
+      end,
       list = function() return presetRows(), LIST_ROWS; end });
   end
   -- Select: the chosen plugin onto the current track, then on to its presets.
@@ -2233,7 +2353,7 @@ local function defineActions()
       return;
     end
     lastPlugin = plugin.name;
-    showPresets();
+    showPresets(plugin);
   end
   -- The list of plugins. False if there is none to show (no helper, or an MPC that can't load).
   showPlugins = function()
@@ -2287,6 +2407,28 @@ local function defineActions()
     if not c or c.step ~= "preset" then return nil; end
     local rows = presetRows();
     if not rows then endChooser(); return nil; end
+    local track = pluginTrack();
+    -- The track's plugin: looked for until found, and let go of if the track has another.
+    if c.own and not startsWith(c.own, firstPresetName(track)) then
+      showPresets();
+    elseif not c.own and c.ownTries then
+      c.ownTries = c.ownTries > 1 and c.ownTries - 1 or nil;
+      local plugins = pluginList();
+      local at = plugins and trackPluginAt(plugins);
+      if at then showPresets(plugins[at]); end
+    end
+    -- A jump by number that doesn't show: the category's file instead.
+    local jump = chooser and chooser.jump;
+    if jump then
+      if presetIndex(track) == jump.cat.at then
+        chooser.jump = nil;
+      elseif jump.ticks > 1 then
+        jump.ticks = jump.ticks - 1;
+      else
+        chooser.jump = nil;
+        loadCategory(jump.cat, "the MPC did not go to preset " .. jump.cat.at);
+      end
+    end
     local shown = table.concat(rows, "\n");
     if shown ~= c.shown then c.shown = shown; updateNavigation(); end
     return PRESET_POLL_MS;
@@ -3979,7 +4121,12 @@ do
         more = more .. ',"values":[' .. table.concat(out, ",") .. "]";
       end
     end
-    if menu.side then more = more .. ',"side":' .. strings(menu.side); end
+    local side = menu.side;
+    if type(side) == "function" then
+      local ok, lines = pcall(side);
+      side = ok and type(lines) == "table" and lines or nil;
+    end
+    if side then more = more .. ',"side":' .. strings(side); end
     if menu.list then
       local ok, rows, at = pcall(menu.list);
       if ok and rows then more = more .. ',"list":{"rows":' .. strings(rows) .. ',"at":' .. math.tointeger(at) .. "}"; end

@@ -56,7 +56,8 @@ Push 2 adds a helper program beside its script: see [How it works](#how-it-works
 |---|---|---|
 | **MPC XL**, MPC OS 3.10.1.12 | ✅ Tested end-to-end | 🟡 First hardware pass; [what has been checked](docs/testing-push-2.md) |
 | **MPC Live III**, MPC OS 3.10.1.12 | 🟡 Should work, but untested | ❔ Untested |
-| Other Gen2 MPCs (One+, Key 37/61, …) | ❔ Untested — probably works on 3.10.1.12; please report | ❔ Untested; please report |
+| **MPC Live III**, MPC OS 3.11.0.12 | ✅ Works; [what has been checked](docs/testing.md#mpc-os-311012--mpc-live-iii-2026-12-18) | ✅ Works; [what has been checked](docs/testing.md#mpc-os-311012--mpc-live-iii-2026-12-18) |
+| Other Gen2 MPCs (One+, Key 37/61, …) | ❔ Untested — probably works on 3.10.1.12 and 3.11.0.12; please report | ❔ Untested; please report |
 | Other MPC OS versions | ❔ Untested — the MPC may refuse to load the script (see [Signing](#editing-the-script-and-signing)) | ❔ The same |
 
 The installer is ✅ tested on **macOS**, and ❔ untested on **Linux** and **Windows**.
@@ -193,13 +194,14 @@ troubleshooting): [APC mini mk2](controllers/apc-mini-mk2/README.md),
 
 ## How it works
 
-MPC OS 3.10.1 has a built-in **Lua controller-script layer**: it scans
+MPC OS 3.10.1 and later have a built-in **Lua controller-script layer**: it scans
 `MPC Documents/Devices/<folder>/` for `.ini` + `.lua` pairs and runs them inside the
 MPC app. A script listens to the MPC's properties (clip colour and state, scene state,
 track mute and solo, transport…) to light its controller, and calls the MPC's own
 actions (launch clip/row, stop track, volume…) when you press things. The MPC only
 loads a script whose `.ini` carries a matching checksum. The `.ini` files in this repo
-are already signed for MPC OS 3.10.1.12, so installing needs no signing. What you can
+are already signed, and the same signature is valid on MPC OS 3.10.1.12 and 3.11.0.12,
+so installing needs no signing. What you can
 choose (the APC's fader takeover, the Push 2's theme and play colour) is kept in a
 `settings.txt` beside the script, which the script reads when it loads and each time the
 controller is plugged in.
@@ -220,6 +222,9 @@ The MPC loads a script (`apcMiniMk2.lua`, `push2.lua`) only if the `checksum=` i
 could also change what the checksum is computed with. Either way,
 [`tools/sign_scripts.py`](tools/README.md) re-signs it using an MPC firmware image
 **you** supply. Firmware images are never included in or committed to this repo.
+MPC OS 3.11 also adds a setting, Preferences → Enhancements → **Unverified Controller
+Scripts**, that its own text says loads scripts that fail this check. These scripts don't
+need it: they load on 3.11 with it switched off.
 Editing `.ini` fields such as port names needs no re-signing, and neither does
 changing the fader takeover or the Push 2's theme: those live in `settings.txt` on the
 MPC, not in the `.lua`.

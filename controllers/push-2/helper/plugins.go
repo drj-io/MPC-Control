@@ -15,6 +15,10 @@ package main
 // list is left where the script can read it (pluginsFile, as Lua). The script hands the chosen
 // plugin's file to the MPC (mpc.project.Load), which puts that plugin on the current track.
 // The folders are only read. Seen on the MPC Live III, MPC OS 3.10.1, 2026-12-11.
+//
+// Each instrument's presets come with their categories (see presetCategories): the MPC's preset
+// files are named "<number>-<category>-<name>.xpl" ("0199-Bass Hard-House Bass.xpl" in Hype),
+// and the presets of a category are next to each other.
 
 import (
 	"bytes"
@@ -38,7 +42,21 @@ const (
 // MPC's software, the ones on its own drive, and any on a drive that is plugged in.
 var pluginRoots = []string{"/usr/share/Akai/Content/Synths", "/synths/Synths", "/media/*/Synths"}
 
-type instrument struct{ name, maker, path string }
+type instrument struct {
+	name, maker, path string
+	presets           int        // how many preset files it has
+	categories        []category // nil: its presets have no categories
+}
+
+// A category of an instrument's presets: its name ("" for presets without one), where its
+// first preset is in the MPC's list (counting from 0, in the order of the files' names), that
+// preset's file (in the same folder as the instrument's path) and that preset's name.
+type category struct {
+	name  string
+	at    int
+	file  string
+	first string
+}
 
 var (
 	pluginTag  = regexp.MustCompile(`(?s)<PLUGIN\s[^>]*>`)
@@ -75,18 +93,60 @@ func presetPlugin(head []byte) (name, maker string, isInstrument, ok bool) {
 // MPC's own list of plugins for a plugin track leaves them out.
 func forPluginTrack(name string) bool { return !strings.HasPrefix(name, "DrumSynth") }
 
-// firstPreset is the first preset file of a plugin's folder, by name, as the MPC orders them.
-func firstPreset(folder string) string {
+// presetFiles are the names of the preset files of a plugin's folder, as the MPC orders them
+// (by name).
+func presetFiles(folder string) []string {
 	entries, err := os.ReadDir(filepath.Join(folder, "Presets")) // sorted by name
 	if err != nil {
-		return ""
+		return nil
 	}
+	var files []string
 	for _, e := range entries {
 		if !e.IsDir() && strings.EqualFold(filepath.Ext(e.Name()), ".xpl") {
-			return filepath.Join(folder, "Presets", e.Name())
+			files = append(files, e.Name())
 		}
 	}
-	return ""
+	return files
+}
+
+var presetNumber = regexp.MustCompile(`^\d+-`)
+
+// presetName splits a preset file's name into its category and the preset's name:
+// "0199-Bass Hard-House Bass.xpl" is "Bass Hard" and "House Bass", "0000-Almighty.xpl" has no
+// category. The numbers have gaps (Fabric goes from 0183 to 0200), so a preset's place in the
+// MPC's list is where its file is among the others, not its number.
+func presetName(file string) (cat, name string) {
+	name = strings.TrimSuffix(file, filepath.Ext(file))
+	if loc := presetNumber.FindStringIndex(name); loc != nil {
+		name = name[loc[1]:]
+		if c, rest, ok := strings.Cut(name, "-"); ok && c != "" && rest != "" {
+			return c, rest
+		}
+	}
+	return "", name
+}
+
+// presetCategories are the runs of presets with the same category, in order. An instrument has
+// none (nil) unless at least two categories cover at least half of its presets: in one whose
+// files are named without categories, a name with a dash in it ("0003-Lo-Fi Keys.xpl") is not a
+// category of its own.
+func presetCategories(files []string) []category {
+	var runs []category
+	named, names := 0, map[string]bool{}
+	for i, file := range files {
+		cat, name := presetName(file)
+		if cat != "" {
+			named++
+			names[cat] = true
+		}
+		if len(runs) == 0 || runs[len(runs)-1].name != cat {
+			runs = append(runs, category{cat, i, file, name})
+		}
+	}
+	if len(names) < 2 || 2*named < len(files) {
+		return nil
+	}
+	return runs
 }
 
 func readHead(path string, n int) []byte {
@@ -114,16 +174,17 @@ func findInstruments(roots []string) []instrument {
 				continue
 			}
 			for _, folder := range folders {
-				preset := firstPreset(filepath.Join(root, folder.Name()))
-				if preset == "" {
+				files := presetFiles(filepath.Join(root, folder.Name()))
+				if len(files) == 0 {
 					continue
 				}
+				preset := filepath.Join(root, folder.Name(), "Presets", files[0])
 				name, maker, isInstrument, ok := presetPlugin(readHead(preset, presetHead))
 				if !ok || !isInstrument || !forPluginTrack(name) || seen[name] {
 					continue
 				}
 				seen[name] = true
-				found = append(found, instrument{name, maker, preset})
+				found = append(found, instrument{name, maker, preset, len(files), presetCategories(files)})
 			}
 		}
 	}
@@ -159,7 +220,15 @@ func pluginsLua(list []instrument) []byte {
 	var b bytes.Buffer
 	b.WriteString("-- The MPC's instruments, listed by the Push 2's display helper for the Push 2 script.\nreturn {\n")
 	for _, p := range list {
-		fmt.Fprintf(&b, "  { name = %s, maker = %s, path = %s },\n", luaString(p.name), luaString(p.maker), luaString(p.path))
+		fmt.Fprintf(&b, "  { name = %s, maker = %s, path = %s, presets = %d", luaString(p.name), luaString(p.maker), luaString(p.path), p.presets)
+		if len(p.categories) > 0 {
+			b.WriteString(", categories = {\n")
+			for _, c := range p.categories {
+				fmt.Fprintf(&b, "    { name = %s, at = %d, file = %s, first = %s },\n", luaString(c.name), c.at, luaString(c.file), luaString(c.first))
+			}
+			b.WriteString("  }")
+		}
+		b.WriteString(" },\n")
 	}
 	b.WriteString("}\n")
 	return b.Bytes()

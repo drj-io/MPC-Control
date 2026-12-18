@@ -20,9 +20,9 @@ For each device, `run.sh` checks that
 - the script that runs that helper on the MPC (`<helper>.sh`) is valid `sh`, and the built
   program, if it is there, was built from the helper's sources as they are now
   (`helper/build.sh` rebuilds it),
-- and, if you set `MPC_IMG` to a stock MPC OS 3.10.1 Gen2 firmware image, that the
+- and, if you set `MPC_IMG` to a stock MPC OS 3.10.1 or 3.11.0 Gen2 firmware image, that the
   checksum in the `.ini` is right for the `.lua`:
-  `MPC_IMG=~/Downloads/MPC-3.10.1-Gen2-update.img tests/run.sh`.
+  `MPC_IMG=~/Downloads/MPC-3.11.0-Gen2-update.img tests/run.sh`.
   Without it, a script edited after signing passes here and is then silently ignored by
   the MPC, so run it this way before installing an edited script.
 

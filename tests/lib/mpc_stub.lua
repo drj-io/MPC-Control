@@ -534,6 +534,14 @@ function M.new(options)
       if ending and SAMPLE_ENDINGS[ending:lower()] then loadSample((file:gsub("%.%w+$", ""))); end
       return true;
     end
+    -- env.presetPlaces: other preset files of the current plugin, each at its place in the
+    -- list of presets (from 0): loading one goes there.
+    local place = env.presetPlaces and env.presetPlaces[path];
+    if place then
+      if currentTrack.Type.value ~= "Plugin" then return false; end
+      setPreset(place);
+      return true;
+    end
     local name = env.presetFiles[path];
     if not name or currentTrack.Type.value ~= "Plugin" then return false; end
     env.plugin = name;

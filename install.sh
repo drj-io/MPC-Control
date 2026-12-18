@@ -65,7 +65,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONTROLLERS="$ROOT/controllers"                         # one folder per device
 DEVICES_DIR="/nvme/MPC Documents/Devices"               # where the MPC looks for scripts
 STAGE="/tmp/mpc-devices-install"                        # upload area (path has no spaces)
-TESTED_VERSIONS="3.10.1.12"                             # MPC OS builds it's verified on
+TESTED_VERSIONS="3.10.1.12 3.11.0.12"                   # MPC OS builds it's verified on
 TESTED_MODELS="MPC XL, MPC Live III"
 DEFAULT_TAKEOVER="pickup"                               # fader takeover on a first install
 

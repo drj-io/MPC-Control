@@ -131,8 +131,32 @@ All passed.
 | `install.sh` | macOS → MPC XL (3.10.1.12), 2026-12-09 | ✅ `--takeover` (and bad values rejected before connecting), the question (1-3, a name, Enter for the current choice, a wrong answer asked again), `--yes` keeps the MPC's current choice, first install without `settings.txt` gives pickup, `--uninstall` removes `settings.txt` with the folder |
 | `install.sh`, multi-device | macOS → MPC XL (3.10.1.12), 2026-12-09 | ✅ `--list`; `--device` (one, two); `--yes` with no device updates what is on the MPC; `--takeover` alone still means the APC; the tick list on a terminal; `--uninstall --device push-2`, also when it isn't there; one restart with a verdict per device. A reinstall of the APC left all three of its files byte-identical |
 | `install.sh`, the Push 2's display helper | macOS → MPC XL (3.10.1.12), 2026-12-10 | ✅ `--device push-2 --no-restart`: the program, `push2-helper.sh` and `push2-helper.so` copied and verified, the helper started as the service `push2-helper` and drawing; a helper left running from `/tmp` by the old `deploy.sh` was stopped first (after a fix: the MPC's `pgrep -x` finds nothing, `pidof` does); a second install replaced the running one. `--uninstall --device push-2 --yes --no-restart`: the helper stopped (`Deactivated successfully`), no `push2-helper` process, service or `/run/push2-helper` left, the device's folder gone, the other device's folder and the MPC software untouched; a second `--uninstall` says there is nothing to remove; an install straight after brought the helper back. The folder's `settings.txt` goes with it (it was saved and put back by hand) |
+| `install.sh` | macOS → MPC Live III (3.11.0.12), 2026-12-18 | ✅ before 3.11.0.12 was added to the tested versions: the version found, the warning, "Install anyway?" answered n → `Cancelled.`, nothing copied. After: `--device apc-mini-mk2 --no-restart --yes` installed and verified with no warning, files byte-identical, takeover kept (pickup), the MPC software not restarted |
 | `install.sh` | Linux | ❔ untested |
 | `install.bat` / `install.ps1` | Windows 10/11 | ❔ untested, including the `-Takeover` option and question and the Push 2's display helper |
+
+## MPC OS 3.11.0.12 — MPC Live III, 2026-12-18
+
+The user updated the Live III to 3.11.0.12; the MPC software on it (sha256 of
+`/proc/<pid>/exe` = `8afce278…790939fd`, the `usr/bin/MPC` of the stock 3.11.0 Gen2 image)
+started on 2026-12-17 23:41 with both devices' files as in the repo, unchanged since 3.10.1.
+
+| Check | Result |
+|---|---|
+| Signature | ✅ offline: the checksum seed is the same in both images (only its place in the program moved; `sign_scripts.py` reads either image), so the `.ini` files signed on 3.10.1 are right for 3.11. ✅ on the MPC: this Live III had Preferences → Enhancements → **Unverified Controller Scripts** on, so the load below proved nothing by itself. With it switched off (18:56), the Push 2 script went on running: it logged `@display tracks` for a TRACK + at 18:57:01, and the Push wasn't darkened (no unload). Switched back on after. The MPC logs nothing when the setting changes. The APC script wasn't checked this way (no APC attached), but it is signed with the same seed |
+| APC mini mk2 script | ✅ `apcMiniMk2: script file loaded`, `fader takeover: pickup`. ❔ The APC wasn't plugged in: the two-way checklist is still to do on 3.11 |
+| Push 2 script | ✅ `push2: script file loaded` … `ready`, no `[sol2]` or syntax errors; Fixed Length still has no function (as on 3.10.1) |
+| Display helper | ✅ `helper asked for, through push2-helper.so`: 3.11 still lets a script load the library; the helper (already running since the last power-on) opened the display. ❔ Starting it from a cold power-on on 3.11 isn't checked yet |
+| API names | ✅ Every MPC API name the two scripts use that is in 3.10.1's program is in 3.11.0's too (offline string comparison) |
+| Helper's folders | ✅ The same plugin and factory folders and `.xpl` preset format in both images; the same libc |
+| Installer | ✅ See the 3.11.0.12 row under [Installers](#installers--2026-12-07) |
+
+New in 3.11: Preferences → Enhancements → **Unverified Controller Scripts** (loads scripts
+that fail the checksum, if their script version is compatible; switching it on or off loads
+or unloads them at once). It was already on here (and back on after the signature check above). The program also has a **Reload Controller
+Scripts** command (in its command list beside "Rebuild Media Browser Database"), but on
+2026-12-18 it wasn't in any of these on the Live III: the Menu's ⋮, Menu page 2, Preferences
+→ Enhancements and MIDI / Sync, the Browser's options, the Developer panel.
 
 ## MPC Live III — in progress
 

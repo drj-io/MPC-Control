@@ -142,6 +142,22 @@ The MPC gives a script no list of its plugins either, but they are on its disk
   the script takes the plugin whose file is named like the track's preset 0
   (`GetPluginPresetNamePreview(0)`); if two are, or the MPC has no names yet, it opens at
   the plugin chosen last, and looks again for about two seconds until the list is moved.
+- **The categories of the presets.** The MPC gives a script no categories, but most
+  instruments name them in their preset files: `<number>-<category>-<name>.xpl`
+  (`0199-Bass Hard-House Bass.xpl` in Hype, `0602-Bells-Chimestar.xpl` in Fabric). Seen on
+  the MPC Live III, 2026-12-14: 34 of its 39 instruments have them; in the AIR instruments
+  the presets of a category are next to each other (Hype has 33 runs of categories,
+  Fabric 29), but some expansions come back to a category later (Ignition Keys has Pad at
+  presets 55, 79 and 96). The script follows the MPC's order, so there a category can come
+  round more than once, and "of" counts that run of it. The numbers have gaps (Fabric goes from `0183` to `0200`, OPx-4 has some too), so
+  a preset's place in the MPC's list is counted from the files in order, not read from its
+  number. Fabric Piano and Fabric Electric Piano have no categories. The helper adds to each
+  entry `presets = 1529` and, for an instrument with two or more categories covering at
+  least half its presets, `categories = { { name = "Bass Hard", at = 199, file =
+  "0199-Bass Hard-House Bass.xpl", first = "House Bass" }, … }` (`name = ""` for presets
+  without one). The script goes to a category's first preset with `SetPluginPresetIndex(at)`
+  if the MPC names preset `at` as `first`, else (or if the MPC hasn't moved there 0.6 s
+  later) by loading `file` from the plugin's folder.
 - **It only reads.** The folders and files are listed and the first 4 KB of one preset
   file per plugin is read. Nothing there is written.
 

@@ -12,7 +12,7 @@
 #   - the script still matches tests/<id>/pin.sha256, if the device has one (a pin marks a
 #     script that was validated on hardware: change it only after re-signing and re-testing),
 #   - the checksum in the .ini is right for the .lua, if MPC_IMG is set to a stock
-#     MPC OS 3.10.1 Gen2 firmware image (this is the only check that needs the image),
+#     MPC OS 3.10.1 or 3.11.0 Gen2 firmware image (this is the only check that needs the image),
 #   - every tests/<id>/*_test.lua and *_test.sh passes,
 #   - a device's helper program for the MPC, if it has one, is built from its current sources.
 #
