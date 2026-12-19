@@ -31,6 +31,9 @@ didn't answer: restart the MPC software, and if that doesn't help, see
 
 ## The pads: clip launcher
 
+Each time you plug in the JAM, it starts here, with the strips on LEVEL, whatever mode you left it in. Your
+scale, velocity and LOCK snapshots stay as they were.
+
 | | Does |
 |---|---|
 | Pad | Launch the clip (and select it). Lit in the clip's colour; **pulsing** while it plays, **blinking** while queued, **red** while recording, **orange** while overdubbing |
@@ -121,7 +124,7 @@ NOTES), up / down the octave, left / right the root.
 | STEP | The MPC's step sequencer screen | |
 | BROWSE | The MPC's Browser; the encoder and the arrows work it | |
 | GRID | Quantise on / off | |
-| AUTO | Automation: off → read → write | |
+| AUTO | Automation: read ⇄ write | |
 | NOTE REPEAT | Hold for the MPC's note repeat | |
 | TUNE | The MPC's TUNE button | |
 | Meters | While playing: the beat (left) and the bar (right). Stopped: current track and master volume | |

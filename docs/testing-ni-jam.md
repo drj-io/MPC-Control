@@ -87,4 +87,18 @@ coloured clips.
 | 2026-12-18 | developer | MPC Live III, 3.11.0.12 | 21 TEMPO + encoder | ✅ 95 → 98 → 95 BPM |
 | 2026-12-18 | developer | MPC Live III, 3.11.0.12 | 23 BROWSE, SONG, STEP | ✅ Browser opens; Down and the encoder move its selection; Clip Matrix; step sequencer |
 | 2026-12-18 | developer | MPC Live III, 3.11.0.12 | 25 Start after power-on | ✅ with the helper stopped, a restart of the MPC software started it through `jam-helper.so` (a real power-off not tried) |
-| | | | 3–8, 10, 11, 14–16, 18, 19, 22, 24 | Not yet run (need clips in a project, or recording) |
+| 2026-12-18 | developer | MPC Live III, 3.11.0.12 | 3 Pad launches a clip | ✅ "Classic Drum Machines" demo: the clip plays, its pad pulses, its scene goes green |
+| 2026-12-18 | developer | MPC Live III, 3.11.0.12 | 4 Clip launched on the MPC | ✅ the pad and scene follow |
+| 2026-12-18 | developer | MPC Live III, 3.11.0.12 | 5 Scene, Shift + scene 8 | ✅ the row launches; everything stops |
+| 2026-12-18 | developer | MPC Live III, 3.11.0.12 | 6 Groups, MUTE / SOLO | ✅ selected brightest; MUTE + B: track 2 muted, B dim; SOLO + A: track 1 soloed, A yellow while SOLO is held |
+| 2026-12-18 | developer | MPC Live III, 3.11.0.12 | 7 SELECT / DUPLICATE / CLEAR | ✅ select without launching; the clip copied to an empty slot; deleted |
+| 2026-12-18 | developer | MPC Live III, 3.11.0.12 | 8 Arrows, Shift, Page | ✅ by 1 track; by 8 rows; Page by 8 tracks; the MPC's "Maschine JAM" box follows |
+| 2026-12-18 | developer | MPC Live III, 3.11.0.12 | 10 Pan, sends, MACRO | ✅ strip 1 panned track 1 to L26 and back; bars right in each mode |
+| 2026-12-18 | developer | MPC Live III, 3.11.0.12 | 11 CONTROL | ✅ Q-Link 1 follows the strip and reads back after Page ▶ / ◀ |
+| 2026-12-18 | developer | MPC Live III, 3.11.0.12 | 14 NOTES, scene 2, Up | ✅ "JAM: C Minor, octave 2"; strummed C3 E♭3 G3 C4 E♭4 G4 |
+| 2026-12-18 | developer | MPC Live III, 3.11.0.12 | 15 PAD MODE, drum track | ✅ the pad played the drum (track meter); velocity picker, banks A/B |
+| 2026-12-18 | developer | MPC Live III, 3.11.0.12 | 16 Keys | ✅ on a drum track (the demo has no plugin track): scale layout, roots in the track's colour, held pad white, C3 at the chosen velocity |
+| 2026-12-18 | developer | MPC Live III, 3.11.0.12 | 18 LOCK timed morph | ✅ "recall 1 over 8 beats", the meter fills, the volume arrives. ❌→✅ with the strips in NOTES, the scene buttons chose the scale in place of the morph time: fixed (LOCK comes first), checked on the MPC |
+| 2026-12-18 | developer | MPC Live III, 3.11.0.12 | 19 LOCK by hand | ✅ +0.05 dB → −12.4 dB half way → −31.6 dB (the snapshot) |
+| 2026-12-18 | developer | MPC Live III, 3.11.0.12 | 22 Transport | ✅ PLAY toggles, Shift + PLAY from the start, REC records, Shift + REC arms overdub (PLAY starts it, as on the MPC) |
+| 2026-12-18 | developer | MPC Live III, 3.11.0.12 | 24 GRID, AUTO, NOTE REPEAT, metronome, loop | ✅ TC on/off; automation Read ⇄ Write (the MPC has no Off step here: README corrected); the note-repeat rates show while held; metronome and loop toggle |

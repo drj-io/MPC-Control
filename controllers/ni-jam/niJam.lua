@@ -422,14 +422,15 @@ local function paintPads() for i = 0, 63 do paintPad(i); end end
 
 local function paintScene(row)
   local mode = st.padMode;
-  if mode == "keys" or st.stripMode == "notes" then
-    setRgb(RGB_SCENE + row, (st.scale == row + 1) and colour(HUE.white, 3) or colour(HUE.white, 0));
-    return;
-  end
+  -- LOCK's morph times come first: the strips can be in NOTES while the pads are in LOCK.
   if mode == "lock" then
     local beats = MORPH_BEATS[row + 1];
     local chosen = st.morphBeats == beats and (row < 6);
     setRgb(RGB_SCENE + row, row < 6 and (chosen and colour(HUE.yellow, 3) or colour(HUE.yellow, 0)) or 0);
+    return;
+  end
+  if mode == "keys" or st.stripMode == "notes" then
+    setRgb(RGB_SCENE + row, (st.scale == row + 1) and colour(HUE.white, 3) or colour(HUE.white, 0));
     return;
   end
   local ok, s = try("sceneProperties.State", function() return aperture().sceneProperties[row].State.value; end);
@@ -1051,11 +1052,11 @@ local function handlePad(i, down)
 end
 
 local function handleScene(row)
-  if st.padMode == "keys" or st.stripMode == "notes" then setScale(row + 1); return; end
-  if st.padMode == "lock" then
+  if st.padMode == "lock" then                  -- before NOTES: as paintScene
     if row < 6 then st.morphBeats = MORPH_BEATS[row + 1]; paintScenes(); end
     return;
   end
+  if st.padMode == "keys" or st.stripMode == "notes" then setScale(row + 1); return; end
   if st.held.SHIFT then
     if row == ROWS - 1 then try("StopAllClips", function() mpc.clipMatrix.StopAllClips(); end);
     else try("SelectRow", function() mpc.clipMatrix.SelectRow(aperture().ToGlobalRow(row)); end); end
@@ -1309,6 +1310,10 @@ function niJam.OnLoad()
   st.held, st.heldPads, st.touch, st.fine = {}, {}, {}, {};
   st.morph, st.lockPad, st.duplicateFrom, st.meter = nil, nil, nil, { -1, -1 };
   st.lights = { rgb = {}, anim = {}, strip = {}, mono = {} };
+  -- A JAM plugged in starts on the clip launcher with the strips on volume, whatever mode it was
+  -- left in (the MPC keeps the script between plug-ins). Scale, velocity and snapshots stay.
+  st.padMode, st.lastPadMode, st.stripMode = "clip", "clip", "volume";
+  st.sendIndex, st.qlinkBank = 1, 0;
   sysex(CMD.HELLO, VERSION);
 
   local ok, clipWorkflow = try("mpc.features.UseClipWorkflow", function() return mpc.features.UseClipWorkflow.value; end);
@@ -1334,8 +1339,6 @@ function niJam.OnLoad()
 
   st.loaded = true;
   routeSurface(true);
-  if st.padMode == "drum" then drumsMapped = false; routeDrums(true); registerDrumListeners(true); end
-  if st.stripMode == "control" then qlinksMapped = false; routeQLinks(true); end
   registerListeners();
   registerMixer();
 

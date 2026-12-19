@@ -130,6 +130,34 @@ test("OnLoad greets the helper and routes the surface; OnUnload leaves nothing b
   noFailures(env);
 end);
 
+test("plugging in again starts on clips and volume, whatever mode the JAM was left in", function()
+  local env, jam = start();
+  env:press(CC.PADMODE);                                   -- drums
+  env:press(CC.CONTROL);                                   -- Q-Links
+  env:press(CC.NOTES);
+  env:press(CC.LOCK);
+  env:note(SCENE + 1, 127, 1);                             -- a morph time: not a mode, so it stays
+  local routesInModes = env:countRoutes();
+
+  jam.OnUnload();
+  jam.OnLoad(); env:tick();
+  equal(env.routes["note:0:" .. pad(0, 7)].target, "script", "bottom-left pad launches clips");
+  equal(env:countRoutes(), select(2, pcall(function() local e = start(); return e:countRoutes(); end)),
+        "the same routes as a fresh start (in modes: " .. routesInModes .. ")");
+  local l = lights(env);
+  equal(l.mono(24), 12, "LOCK dim");
+  equal(l.mono(23), 12, "NOTES dim");
+  equal(l.mono(20), 12, "CONTROL dim");
+  equal(l.mono(18), 127, "LEVEL lit");
+  equal(last(env, CMD.STRUM), "\0", "no strum strips");
+  env:press(CC.LOCK); env:tick();
+  equal(lights(env).mono(24), 127, "LOCK still works");
+  equal(lights(env).rgb(1), colour(5, 3), "and the morph time chosen before is kept");
+  env:press(CC.LOCK);
+  equal(env.routes["note:0:" .. pad(0, 7)].target, "script", "LOCK goes back to clips, not drums");
+  noFailures(env);
+end);
+
 test("no clip workflow: red pads, nothing routed, input ignored", function()
   local env, jam = start({ clipWorkflow = false });
   equal(env:countRoutes(), 0, "routes");
@@ -364,6 +392,25 @@ test("LOCK: Shift + pad keeps the mix; a tap brings it back, at once or over the
   for _ = 1, 50 do env:tick(); end
   near(t.Volume.value, 0.75 ^ 2, "half way");
   for _ = 1, 50 do env:tick(); end
+  near(t.Volume.value, 0.25, "there");
+  noFailures(env);
+end);
+
+test("LOCK: the scene buttons choose the morph time even with the strips in NOTES", function()
+  local env = start();
+  local t = env.tracks[0];
+  t.Volume.value = 0.25;
+  env:press(CC.NOTES);
+  env:press(CC.LOCK);
+  hold(env, CC.SHIFT); hit(env, pad(0, 0)); let(env, CC.SHIFT);
+  t.Volume.value = 1;
+  env:note(SCENE + 2, 127, 1);                             -- 4 beats, not the Phrygian scale
+  env:tick();
+  equal(lights(env).rgb(2), colour(5, 3), "scene 3 lit yellow: the morph time chosen");
+  hit(env, pad(0, 0));
+  env:tick();
+  check(t.Volume.value > 0.5, "a morph, not at once");
+  for _ = 1, 100 do env:tick(); end
   near(t.Volume.value, 0.25, "there");
   noFailures(env);
 end);
