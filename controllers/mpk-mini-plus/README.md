@@ -4,8 +4,9 @@ A small script that lets the MPK mini Plus's **transport buttons** drive the MPC
 sequencer, and turns its **eight knobs into Q-Links Q1–Q8**. The keys and pads are not
 touched: they reach the MPC the way they always have.
 
-> **Status: works on an MPC One+, MPC OS 3.11.0.12** (2026-12-15): transport buttons and
-> Q-Links. Its signature is valid on MPC OS 3.10.1.12 and 3.11.0.12; only an edit to the
+> **Status: 🟡 tested by its author on an MPC One+, MPC OS 3.11.0.12** (2026-12-15):
+> transport buttons and Q-Links. See [Caveats](#caveats) and the checklist in
+> [`docs/testing-mpk-mini-plus.md`](../../docs/testing-mpk-mini-plus.md). Its signature is valid on MPC OS 3.10.1.12 and 3.11.0.12; only an edit to the
 > script needs signing again (see [Signing](#signing-it-for-your-mpc)).
 
 ## What it does
@@ -88,8 +89,8 @@ is hidden, step 3 says it couldn't find it, and the signer needs updating first.
 - **Nothing at all:** check the journal for `mpkMiniPlusTransport: script file loaded`.
   Missing means the MPC didn't accept the script (signature, or the folder). Present but
   no `ready` when you plug in the MPK means the port name didn't match: list the ports
-  (`python3 tools/mpc_midi.py ports <mpc>`) and change `MPK mini Plus` in the `.ini`'s
-  `input=` and `output=` lines to part of the name shown (no re-signing needed).
+  (`python3 tools/mpc_midi.py ports <mpc>`) and put the **full** names shown in the `.ini`'s
+  `input=` and `output=` lines (no re-signing needed).
 - **Buttons do nothing but the journal says `ready`:** the MPK may send them on another
   channel or other CCs. Capture them (above) and set `settings.txt` to match.
 - **Every other press is ignored:** the button is set to *toggle* on the MPK (it sends
@@ -99,9 +100,23 @@ is hidden, step 3 says it couldn't find it, and the signer needs updating first.
   claims only its own device's ports. If a later MPC OS adds one for this MPK, which
   script gets the CCs isn't known.
 
-## Not done (yet)
+## Caveats
 
+**Where it has been tried**
+
+- Only on an **MPC One+, MPC OS 3.11.0.12**, with MPK mini Plus firmware **v1.13**, by
+  the script's author. The MPC XL, Live III and other models are untested; please report.
+- Tried: the transport buttons and knobs K1–K8. Not reported yet: `recButton = record`,
+  `stepBy = bar`, the keys and pads with the script loaded, and unplugging
+  ([checklist](../../docs/testing-mpk-mini-plus.md)).
+
+**Limits**
+
+- **The Q-Link layout was found on the MPC One+.** Q1–Q4 are indices 12, 8, 4, 0 there. On
+  an MPC whose Q-Link knobs are laid out differently the indices may differ: check with
+  `debug = true` and set `qlinks` to match.
+- The knobs always drive Q1–Q8, whichever Q-Link bank the MPC shows: a script can't read
+  which bank that is.
 - No lights: the script doesn't light the MPK's Play or Rec buttons.
-- The knobs always drive Q1–Q8, whichever Q-Link bank the MPC shows.
 - `<<` / `>>` jump by beat or bar; the MPC's "step" by the timing-correct value isn't in
   the script interface as far as is known.

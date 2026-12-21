@@ -337,12 +337,14 @@ tools/
   mpc_midi.py      send MIDI to / record MIDI from a controller plugged into the MPC
 docs/
   mpc-controller-scripts.md  the MPC's Lua controller API, as far as it's known
+  reviewing.md               how pull requests are reviewed
   protocol-apc-mini-mk2.md   APC mini mk2 MIDI reference
   protocol-push-2.md         Push 2 MIDI reference
   protocol-launchpad-pro-mk3.md  Launchpad Pro MK3 MIDI reference
   testing.md                 APC mini mk2: test checklist and on-device results
   testing-push-2.md          Push 2: the same
   testing-launchpad-pro-mk3.md   Launchpad Pro MK3: the same
+  testing-mpk-mini-plus.md   MPK mini Plus: the same
   push-2-display.md          Push 2: how the display is driven, and what is left to do
   images/push-2-themes/      Push 2: pictures of the 21 themes
 ```
