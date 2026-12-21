@@ -297,7 +297,8 @@ with what happened, so the compatibility table can be updated.
 
 Contributions come in through **pull requests**: see [`CONTRIBUTING.md`](CONTRIBUTING.md) for
 what one needs (the tests, re-signing an edited script, what was tried on an MPC) and
-for how to add a controller.
+for how to add a controller. How pull requests are reviewed is in
+[`docs/reviewing.md`](docs/reviewing.md).
 
 ## Disclaimer
 
