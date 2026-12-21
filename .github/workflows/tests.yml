@@ -1,0 +1,31 @@
+# Runs tests/run.sh for every controller on each pull request and each push to main.
+#
+# Safe for pull requests from forks: it uses the pull_request event (never
+# pull_request_target), so the run gets a read-only token and no secrets. A contributor's
+# first pull request waits for the maintainer to approve the run, after reading it
+# (docs/reviewing.md, step 1).
+#
+# No firmware here (it never goes in the repo or CI), so the signature check is skipped:
+# the maintainer runs MPC_IMG=<image> tests/run.sh before merging.
+name: tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Lua 5.4 (the MPC's version)
+        run: sudo apt-get update -q && sudo apt-get install -y -q lua5.4
+      - name: Run the tests
+        run: tests/run.sh
