@@ -40,6 +40,7 @@ allows more).
 | `lib/mpc_stub.lua` | A stand-in for the MPC's script environment: MIDI out, input routing, properties with listeners, the clip window, tracks, sequencer, timer. It raises on anything it doesn't have, so a call to something the MPC was never seen to offer fails the test. A script's `settings.txt` is given as text (`stub.new({ settings = "theme = neon" })`); no real file is read. Also a tiny test runner |
 | `push-2/push2_test.lua` | The Push 2 script, loaded for real against the stand-in. `stub.new({ libraries = { os = … }, loadlib = … })` is what the script finds in `package.loaded` and as `package.loadlib`; by default there is neither, so a script under test can never run a program or load a library on your computer |
 | `push-2/helper_sh_test.sh` | `push2-helper.sh`, which runs the display helper on the MPC as a service, against stand-ins for `systemctl`, `systemd-run` and `pidof`: what it asks systemd for, and that it never leaves two helpers running |
+| `launchpad-pro-mk3/launchpadProMk3_test.lua` | The Launchpad Pro MK3 script against the stand-in, playing the Launchpad's DAW port: lights, faders, layout reports, the drum rack, snapshots and the step view. `env:sysex(bytes)` is a sysex from the device; `env.stepBarNotes`, `env.stepPage`, `env.stepBars` and `env.stepReads` stand in for the MPC's step buttons and their pages; `env.playhead` (the sequence's position, looping `env.loopStart`–`env.loopEnd`), `env.clipAt` (how far the selected clip has played: its step lights green there) and `env.playingClips` for the playhead and the clips playing |
 | `apc-mini-mk2/takeover_test.lua` | The APC's fader takeover rules (pickup / scaled / jump), each read from its own `fixtures/<mode>/settings.txt` |
 | `apc-mini-mk2/pin.sha256` | The sha256 of the `apcMiniMk2.lua` that was validated on hardware. If the script changes, this check fails: re-sign, re-run the hardware checklist, then update the pin |
 
@@ -52,4 +53,5 @@ allows more).
 3. Sign it (`tools/README.md`), then `tests/run.sh <id>`.
 
 These tests can't show that a call works on the real MPC. Each device also has a
-hands-on checklist: `docs/testing.md` (APC mini mk2), `docs/testing-push-2.md`.
+hands-on checklist: `docs/testing.md` (APC mini mk2), `docs/testing-push-2.md`,
+`docs/testing-launchpad-pro-mk3.md`.

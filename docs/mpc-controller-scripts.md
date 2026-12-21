@@ -38,7 +38,12 @@ checksum=<sha256(lua bytes + firmware seed)>
 ```
 
 - `input=`/`output=` bind the script's logical port names to real MIDI ports whose
-  ALSA name *contains* the match substring. Multiple lines = multiple ports.
+  name *starts with* the match. Multiple lines = multiple ports. The name is the one the
+  MPC shows, the ALSA client's name and the port's (`Launchpad Pro MK3 LPProMK3 DAW` for
+  client "Launchpad Pro MK3", port "LPProMK3 DAW"). On the MPC Live III (3.11.0.12,
+  2026-12-18) the match `LPProMK3 DAW`, the end of that name, bound nothing (no OnLoad);
+  `Launchpad Pro MK3 LPProMK3 DAW` bound the port. Earlier notes here said "contains":
+  every match that had worked began at the start of the name.
 - `checksum=` is an integrity field: the MPC loads the script only if it equals
   `sha256(<lua bytes> + <36-byte seed>)`, where the seed is a constant baked
   (obfuscated) into the MPC firmware. **It covers only the `.lua`** — editing `.ini`
@@ -719,6 +724,117 @@ them to a MIDI port of the helper's. It doesn't work for an instrument track.
   and take up each track's one MIDI destination.
 - `mpc.currentSequence.events` makes and changes events (`CreateNoteEvent`, `SetNote`,
   `DeleteEvent`, `GetSize`…) but has nothing that reads a note back.
+
+### Can a script read a clip's notes? (MPC Live III, 3.11.0.12, 2026-12-18)
+
+Probed from the Launchpad Pro MK3 script, for a step sequencer of the selected clip. **No.**
+
+- The help text lists `mpc.selectedClip` ("The currentlty selected clip, used to control
+  the events in it") and an event type with `MidiNote`, `MidiVelocity`, `NoteEnd`,
+  `IsNoteEvent`, `ClipIndex`, `Uid`. **A device script gets `mpc.selectedClip == nil`.**
+- `mpc.currentSequence` has `GetBPM`, `SetBPM`, `SetCurrentSequence`, `Help` and `events`.
+  `events` is a plain table of functions (`CreateNoteEvent`, `DeleteEvent`, `MoveEvent`,
+  `SetEventStart`/`End`, `SetNote`, `SetNoteVelocity`, `SetNoteRatchet`,
+  `SetNoteOnModifier`, `GetAudioEventAtTime`, `GetSize`, the audio and automation setters,
+  `Help`). `events[0]`, `events[1]` are nil; `pairs` gives only the functions.
+- With the Clip workflow, a drum clip with notes selected, **`GetSize()` is 0**, and stays 0
+  after a note is added to that clip. A clip's notes aren't in this list.
+- The help text says the `Create…Event` calls encode an event "into a string for later
+  use", and `DeleteEvent`/`MoveEvent` take that string: a script can only change events it
+  made itself, and in the Clip workflow probably not a clip's.
+- `clipMatrixAperture.clipProperties[c][r]` has `State`, `Colour`, `Name`, nothing else
+  (no `LoopLengthPulses`, `PlayheadPosition`, which the help text names for clips).
+  `mpc.sequencer.PlayheadPosition` is a function. `clipMatrix.GetSelectedClipColumn()` and
+  `GetSelectedClipRow()` work (global indices).
+- `mpc.stepSequencerControl` has only `Help`.
+- `mpc.controlSurface.stepSequencer` (the MPC's 16 step buttons) has `GetCurrentMode`
+  ("Drum Seq" on a drum track), `Tap`, `Press`, `Release`, `IsPressed`, `LightRGBColour(i)`
+  (`{ffffff}`) and `LightBrightness(i)`. A `LightRGBColour` call takes 1–3 ms, like the
+  pads' calls above.
+- **`stepSequencer.Tap(i)` (1–16) edits the selected clip**, as pressing that MPC step
+  button does: on a drum track, with the Clip workflow, `Tap(1)` put a note of the last hit
+  pad on step 1 of the selected (empty) clip, and the MPC's step 1 lit. It returns nil.
+- The lights follow **within 0.1 s, not at once**: read straight after `Tap` they were
+  unchanged; 0.1 s and 0.5 s later step 1 read `ff0000`, brightness 1.00.
+- What the 16 lights read on a drum track ("Drum Seq"): an empty step `ffffff`, brightness
+  **0.25 on the beats** (steps 1, 5, 9, 13) and **0.10** between; a step with a note
+  `ff0000` 1.00 while stopped, **`00ff00` 1.00 while playing**. Read four times while
+  playing (playhead 4819, 49, 1912, 3629), no light seemed to chase the playhead: wrong,
+  see "The clip's playhead" below (those reads were of a bar the clip wasn't in).
+- All 16 `LightRGBColour` calls took 43–47 ms, all 16 `LightBrightness` 46–47 ms.
+- `mpc.sequencer.PlayheadPosition()` returns pulses (4275, 4819, 49, 1912, 3629: it wraps
+  with the loop). `pads.LastHitPad()` gave 1, `pads.CurrentBank` 0.
+- **The step buttons' Prev/Next** (`mpc.controlSurface.stepSeqPrev/stepSeqNext.Press()`,
+  2026-12-20, a 2-bar and a 4-bar drum clip, stopped) **only change which bar the 16 step
+  buttons show**:
+  - Next shows the next bar's steps within 53 ms (read at once: still the old bar).
+  - Next stops at the clip's last bar (no wrap), Prev at bar 1. A press that can't move
+    leaves odd lights for a moment (all empty, or step 1 alone lit, read 0.3 s later).
+  - They don't move the play position: `PlayheadPosition()` stayed 5777 through 11 presses.
+    (A plain Play carries on from where the MPC stopped; Shift + Play starts at the top.)
+  - A `Tap(i)` in the same call as `Next.Press()`, or 1, 5 or 15 ticks later, always landed
+    on the *new* bar.
+  - A page turn while the MPC plays doesn't move the play position either, nor make the
+    music jump (2026-12-20, by ear).
+  - While playing, the step page does not follow the playhead (with the preference
+    `stepSequencer.PlayheadScrollMode` as it was).
+  - No script call says which bar the step buttons show, nor how long a clip is (`NumBars`
+    in the help text belongs to songs).
+- **The clip's playhead** (MPC Live III, 3.11.0.12, 2026-12-21, probes in an empty project,
+  checked against the clip matrix screen's progress bar on the playing clip):
+  - **`mpc.sequencer.PlayheadPosition()` is the sequence's position, not a clip's.** It
+    loops from `GetLoopStart()` (0) to `GetEndOrLoop()` (15360, four bars, in a new
+    project), **whatever clip is selected**: `GetEndOrLoop()` stayed 15360 with a 1-, 2- and
+    3-bar clip selected. `GetLoop()` true, `GetTCPeriod()` 240.
+  - A clip launched while the MPC plays goes to state 3 (queued), then to 4 (playing) on
+    the next bar line (e.g. 3→4 at 11608, the line 11520), and plays from its start there,
+    looping its own length. A clip of the same track that was playing goes to 5, then 2.
+  - **Stop** leaves a playing clip at state 4. **Play** (going on from where it stopped)
+    puts it to 3, and to 4 on the next bar line, **from its start** again. **Play from
+    start** (Shift + Play) flips it 4→3→4 within 3 ms, while `Playing` still reads false,
+    and it plays from its start with the song.
+  - So a clip is at (the song's pulses since it started, counting through the loop's wraps)
+    modulo its length. A `clip.State` listener in the window hears the 3→4 (the device
+    log showed `2->3` at 3397, `3->4` at 3856).
+  - **While the MPC plays, the step under the selected clip's playhead lights `00ff00` on
+    the MPC's step buttons, note or not** (a note's `ff0000` turns green there too), if the
+    page they show is the clip's bar at that moment. It moves with each 16th, with no lag
+    to speak of (step 1 green at 3865, the 16th that starts at 3840). Stopped or queued,
+    step 1 of bar 1 shows green (now and then: it blinks). Nothing else gives a clip's
+    place or length.
+  - **No script call gives a clip's length or place.** `clipMatrix.selectedClip` holds only
+    `events` and `Help`, also by name (`LoopLengthPulses`, `LaunchStartPulses`,
+    `PlayheadPosition`, `EditBar` and the others the program's text names give nil: they
+    are project-file fields). `mpc.stepSequencerControl` holds only `Help`.
+    `mpc.masterClipMatrix` is another window onto the matrix.
+  - The clip matrix's row 0 is the arrangement: `HasClip(0, 0)` is true in an empty
+    project, clips start at row 1, and a window moved to row 0 (`MoveToRow(0)`) has
+    `OriginY` 1 (`ToGlobalRow(0)` is 1). `clipMatrix.CreateClip(col, row)`,
+    `SetClipEnd(col, row, pulses)`, `SetClipLoopEnd(col, row, pulses)`,
+    `SelectClip(col, row)` and `TriggerClip(col, row)` take the matrix's own indices and
+    work. `TriggerClip` while stopped starts the MPC playing. `ClipIsPlaying` is false
+    while a clip is queued (3) and while it plays out its bar before stopping (5).
+- **What `mpc.clipMatrix` and `mpc.sequencer` hold** (listed with `pairs`, MPC Live III,
+  3.11.0.12, 2026-12-20):
+  - `clipMatrix`: AllClipsStopped, ClearRow, ClipIsPlaying, ClipIsRecording, ClipIsStopped,
+    CopyClip, CopyRow, CopyTrack, Create{Audio,CV,Drum,Keygroup,Midi,Plugin}Track,
+    CreateClip, DeleteClip, DeleteRow, DeleteTrack, EditClip, EditTrack, FlattenClip,
+    FlattenClipElastique, GetClipColour, GetClipName, GetColumns, GetRows,
+    GetSelectedClipColumn, GetSelectedClipRow, GetTrackColour, GetTrackName, HasClip, Help,
+    InsertRowAndCapture, InsertRows, SelectClip, SelectRow, SelectTrack, SetClipEnd,
+    SetClipLoopEnd, SetClipLoopStart, SetClipName, SetClipStart, SetRowColour,
+    SetRowTempoTrigger, SetTrackName, StopAllClips, StopTrackClips, TrackIsPlaying,
+    TrackIsRecording, TrackIsStopped, TriggerArrangeTrack, TriggerClip, TriggerRow, and
+    **`selectedClip`, a table** (`mpc.selectedClip` is nil, but this one is there).
+  - `sequencer`: BarBack, BarForward, EventBack, EventForward, GetBPM, GetCountInEnable,
+    GetEndOrLoop, GetLoop, GetLoopStart, GetMetronomeEnabled, GetOverdubState, GetPlaying,
+    GetRecordState, GetTCPeriod, Help, IsPlaying, IsRecording, JumpByBar, JumpByBeat,
+    JumpByEvent, JumpByPulse, JumpToBeginning, JumpToEnd, JumpToPulse, JumpToSample, Locate,
+    Loop, MetronomeEnabled, Overdub, OverdubState, Play, PlayStart, PlayheadPosition, Playing,
+    Record, RecordOff, RecordState, SequenceEnd, SequenceStart, SetBPM, SetCountInEnable,
+    SetLoop, SetMetronomeEnabled, StepBack, StepForward, Stop, TogglePlay, TogglePlayStart,
+    arpeggiator, quantiser, recorderProperties.
+  - A clip's State listener fires at load for each clip (state 1, playhead 0).
 - **Pad releases reach the script.** For a pad mapped to the script the MPC calls
   `HandleMIDINoteOff` when the Push's pad is let go (56 presses, 56 releases counted;
   none came as a note-on with velocity 0).

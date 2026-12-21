@@ -257,6 +257,13 @@ function M.new(options)
   sequencer.Stop = function() called("Stop"); sequencer.Playing.value = false; end
   sequencer.Record = function() called("Record"); sequencer.RecordState.value = 1; end
   sequencer.Overdub = function() called("Overdub"); sequencer.OverdubState.value = 1; end
+  -- Where the sequencer is, in pulses (960 a beat): env.playhead. It's the sequence's position,
+  -- looping from env.loopStart to env.loopEnd (GetLoopStart / GetEndOrLoop: 4 bars, as on an
+  -- MPC Live III with a new project), not a clip's.
+  env.playhead, env.loopStart, env.loopEnd = 0, 0, 15360;
+  sequencer.PlayheadPosition = function() return env.playhead; end
+  sequencer.GetLoopStart = function() return env.loopStart; end
+  sequencer.GetEndOrLoop = function() return env.loopEnd; end
   -- env.countIn is the count-in before a recording (on, as an MPC has it at first). There is no
   -- property for it, as on MPC OS 3.10.1.
   env.countIn = true;
@@ -273,6 +280,10 @@ function M.new(options)
   local pads = {};
   for i = 0, 15 do pads[i] = strict("pads[" .. i .. "]", { Colour = prop("pad.Colour", 0) }); end
   pads.CurrentBank = prop("CurrentBank", 0);
+  -- The virtual pads: the pads of banks A to H counted straight through (0-127), each with its
+  -- colour (docs/mpc-controller-scripts.md).
+  pads.virtual = {};
+  for i = 0, 127 do pads.virtual[i] = strict("pads.virtual[" .. i .. "]", { Colour = prop("virtual.Colour", 0) }); end
   -- How brightly the MPC lights a pad (1-64): env.padLight[pad], or 0.5 (a pad with a sound, at
   -- rest). env.lightAsked lists the pads a script asked about.
   env.padLight, env.lightAsked = {}, {};
@@ -297,10 +308,13 @@ function M.new(options)
     called("pads.Release", pad);
     env.padsHeld[pad] = nil;
   end
+  -- env.qlinkValues[i] is what qlinks[i].GetValue() answers (0..1, 0 by default).
   local qlinksMade = {};
+  env.qlinkValues = {};
   for i = 0, 15 do
     qlinksMade[i] = strict("qlinks[" .. i .. "]", { TargetName = prop("qlink.TargetName", "Q" .. (i + 1)),
-                                                     ValueString = prop("qlink.ValueString", "0%") });
+                                                     ValueString = prop("qlink.ValueString", "0%"),
+                                                     GetValue = function() return env.qlinkValues[i] or 0; end });
   end
   -- mpc.filesystem: options.filesystem = false leaves it out; "relative" refuses absolute paths
   -- (returns false, as a failed write does).
@@ -317,13 +331,48 @@ function M.new(options)
   env.heldButtons = {};
   local surface = { pads = pads, qlinks = qlinksMade };
   for _, id in ipairs({ "noteRepeat", "fullLevel", "sixteenLevel", "sounds", "erase", "main", "menu", "browser",
-                        "trackMixer", "padMixer", "matrix", "grid", "programEdit", "stop" }) do
+                        "trackMixer", "padMixer", "matrix", "grid", "programEdit", "stop", "stepSeqPrev",
+                        "stepSeqNext" }) do
     surface[id] = strict("controlSurface." .. id, {
       Hold = function() called(id .. ".Hold"); env.heldButtons[id] = true; end,
       Release = function() called(id .. ".Release"); env.heldButtons[id] = nil; end,
       Press = function() called(id .. ".Press"); end,
       DoublePress = function() called(id .. ".DoublePress"); end });
   end
+  -- The MPC's 16 step buttons (MPC Live III, 2026-12-18/20): they show one bar of the selected
+  -- clip, env.stepPage (0 = bar 1) of env.stepBars; stepSeqPrev / stepSeqNext turn the page and
+  -- stop at the ends. Tap(i) puts a note on step i of that bar, or takes it away;
+  -- LightRGBColour(i) is "{ffffff}" for an empty step and "{ff0000}" for one with a note; while
+  -- the MPC plays, the step under the selected clip's playhead is "{00ff00}", note or not:
+  -- env.clipAt is how far (in pulses) the clip has played since it started, or nil (MPC Live III,
+  -- 2026-12-21). env.stepBarNotes[bar][i] is true where there is a note (env.stepNotes is bar
+  -- 1's); env.stepReads counts the light reads.
+  env.stepNotes, env.stepReads, env.stepMode = {}, 0, "Drum Seq";
+  env.stepBarNotes, env.stepPage, env.stepBars = { [0] = env.stepNotes }, 0, 2;
+  local function barNotes()
+    local notes = env.stepBarNotes[env.stepPage];
+    if not notes then notes = {}; env.stepBarNotes[env.stepPage] = notes; end
+    return notes;
+  end
+  surface.stepSeqPrev.Press = function() called("stepSeqPrev.Press"); env.stepPage = math.max(0, env.stepPage - 1); end;
+  surface.stepSeqNext.Press = function() called("stepSeqNext.Press"); env.stepPage = math.min(env.stepBars - 1, env.stepPage + 1); end;
+  surface.stepSequencer = strict("controlSurface.stepSequencer", {
+    GetCurrentMode = function() return env.stepMode; end,
+    Tap = function(i)
+      assert(math.type(i) == "integer" and i >= 1 and i <= 16, "stepSequencer.Tap(step 1-16)");
+      called("stepSequencer.Tap", i);
+      local notes = barNotes();
+      notes[i] = not notes[i] or nil;
+    end,
+    LightRGBColour = function(i)
+      assert(math.type(i) == "integer" and i >= 1 and i <= 16, "stepSequencer.LightRGBColour(step 1-16)");
+      env.stepReads = env.stepReads + 1;
+      if sequencer.Playing.value and env.clipAt then
+        local p = (env.clipAt // 240) % (env.stepBars * 16);
+        if p // 16 == env.stepPage and p % 16 + 1 == i then return "{00ff00}"; end
+      end
+      return barNotes()[i] and "{ff0000}" or "{ffffff}";
+    end });
   -- The screens. RequestModeChange to a name that isn't in the list changes nothing.
   -- (The MPC gives a script no list of the names. The MPC XL took "Main Mode", "Browser",
   -- "Track Mixer" and "Track Edit" on 2026-12-10; the others are a guess from the program's text.)
@@ -655,9 +704,11 @@ function M.new(options)
   end
 
   -- The whole clip matrix (not the window): env.clips["col:row"] is true where there is a clip,
-  -- env.selectedSlot = { col, row } is the slot selected on the MPC.
-  env.clips, env.selectedSlot = {}, { 0, 0 };
-  local clipMatrix = { StopAllClips = function() called("StopAllClips"); end };
+  -- env.selectedSlot = { col, row } is the slot selected on the MPC, env.playingClips["col:row"]
+  -- is true where a clip plays (ClipIsPlaying: the MPC says so only once it's started).
+  env.clips, env.selectedSlot, env.playingClips = {}, { 0, 0 }, {};
+  local clipMatrix = { StopAllClips = function() called("StopAllClips"); end,
+                       SelectRow = function(row) called("SelectRow", row); end };
   clipMatrix.HasClip = function(col, row) return env.clips[col .. ":" .. row] == true; end
   clipMatrix.CreateClip = function(col, row) called("CreateClip", col, row); env.clips[col .. ":" .. row] = true; end
   clipMatrix.DeleteClip = function(col, row) called("DeleteClip", col, row); env.clips[col .. ":" .. row] = nil; end
@@ -665,6 +716,7 @@ function M.new(options)
     called("CopyClip", fromCol, fromRow, toCol, toRow);
     env.clips[toCol .. ":" .. toRow] = env.clips[fromCol .. ":" .. fromRow];
   end
+  clipMatrix.ClipIsPlaying = function(col, row) return env.playingClips[col .. ":" .. row] == true; end
   clipMatrix.GetSelectedClipColumn = function() return env.selectedSlot[1]; end
   clipMatrix.GetSelectedClipRow = function() return env.selectedSlot[2]; end
   for _, name in ipairs({ "CreateDrumTrack", "CreateKeygroupTrack", "CreatePluginTrack", "CreateMidiTrack",
@@ -937,6 +989,13 @@ function M.new(options)
   env.cc = incoming("cc", function() return "HandleMIDICC"; end);
   -- A button: press and release.
   function env:press(cc) local target = self:cc(cc, 127); self:cc(cc, 0); return target; end
+  -- A sysex from the device (the bytes between F0 and F7). It reaches the script only once the
+  -- script has asked for sysex (SetHandleSysex(true)), as on the MPC.
+  function env:sysex(bytes)
+    if not self.handleSysex then return "through"; end
+    rawget(device, "HandleMIDISysex")(bytes);
+    return "script";
+  end
 
   -- Let the running timer fire once (the script may stop or restart it in HandleTimer).
   function env:tick()
