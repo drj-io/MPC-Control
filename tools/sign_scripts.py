@@ -17,8 +17,12 @@ that <script>.ini and <script>.lua into <MPC Documents>/Devices/<any folder>/ on
 Usage:
     python3 sign_scripts.py --img MPC-3.11.0-Gen2-update.img my-device/
     python3 sign_scripts.py --img MPC-3.11.0-Gen2-update.img --check my-device/   (writes nothing)
+    python3 sign_scripts.py --binary MPC my-device/    (/usr/bin/MPC copied off your own MPC)
 
---img needs 7zz (7-Zip) to read the image's root filesystem.
+--img needs 7-Zip on the PATH (7zz, or 7z on Windows) to read the image's root filesystem. --binary needs
+nothing: copy the program off the MPC with Developer SSH on, e.g.
+    scp root@mpc-one.local:/usr/bin/MPC ~/MPC
+and keep it outside the repo.
 """
 from __future__ import annotations
 
@@ -59,6 +63,15 @@ def decompress_xz(data: memoryview, start: int, out: Path) -> bool:
     return decoder.eof
 
 
+def seven_zip() -> str:
+    """The 7-Zip command line program on the PATH: 7zz (macOS / Linux) or 7z (Windows)."""
+    for name in ("7zz", "7z"):
+        found = shutil.which(name)
+        if found:
+            return found
+    sys.exit("--img needs 7-Zip on the PATH (7zz or 7z); or use --binary with /usr/bin/MPC copied off the MPC")
+
+
 def extract_mpc_binary(img: Path) -> bytes:
     """usr/bin/MPC from a stock MPC OS Gen2 firmware image.
 
@@ -66,30 +79,63 @@ def extract_mpc_binary(img: Path) -> bytes:
     filesystem. Each xz stream is decompressed to a temporary file in turn, until 7zz finds
     usr/bin/MPC in one. Nothing is kept on disk.
     """
-    if shutil.which("7zz") is None:
-        sys.exit("--img needs 7zz (7-Zip)")
+    sevenzip = seven_zip()
     data = memoryview(img.read_bytes())
     with tempfile.TemporaryDirectory() as tmp:
         part = Path(tmp) / "partition"
         start = data.obj.find(XZ_MAGIC)
         while start != -1:
             if decompress_xz(data, start, part):
-                got = subprocess.run(["7zz", "e", "-so", str(part), "usr/bin/MPC"], capture_output=True)
+                got = subprocess.run([sevenzip, "e", "-so", str(part), "usr/bin/MPC"], capture_output=True)
                 if got.returncode == 0 and got.stdout:
                     return got.stdout
             start = data.obj.find(XZ_MAGIC, start + 1)
     sys.exit(f"{img}: usr/bin/MPC not found in any partition")
 
 
-def read_seed(img: Path) -> bytes:
-    """The 36-byte checksum seed, decoded from the MPC binary in a firmware image."""
-    binary = extract_mpc_binary(img)
+def decode_seed_at(binary: bytes, offset: int, key: bytes) -> bytes | None:
+    """The seed if it sits, XORed with key and followed by a 0 byte, at offset; else None."""
+    if offset < 0 or offset + SEED_LENGTH + 1 > len(binary):
+        return None
+    decoded = bytes(b ^ key[i % 8] for i, b in enumerate(binary[offset:offset + SEED_LENGTH + 1]))
+    seed = decoded[:-1]
+    if decoded[-1:] != b"\0" or hashlib.sha256(seed).hexdigest() != SEED_SHA256:
+        return None
+    return seed
+
+
+def find_seed(binary: bytes) -> tuple[bytes, int] | None:
+    """The seed and where it is. Tried first where the known builds keep it (SEED_LOCATIONS);
+    another build may keep the same seed somewhere else, so then every offset is tried with the
+    same XOR key (only those where the terminating 0 byte decodes right are hashed)."""
     for offset, key in SEED_LOCATIONS:
-        decoded = bytes(b ^ key[i % 8] for i, b in enumerate(binary[offset:offset + SEED_LENGTH + 1]))
-        seed = decoded[:-1]
-        if decoded[-1:] == b"\0" and hashlib.sha256(seed).hexdigest() == SEED_SHA256:
-            return seed
-    sys.exit(f"{img}: couldn't read the checksum seed. Is this a stock MPC OS 3.10.1 or 3.11.0 Gen2 image?")
+        seed = decode_seed_at(binary, offset, key)
+        if seed:
+            return seed, offset
+    key = SEED_LOCATIONS[-1][1]
+    terminator = bytes([key[SEED_LENGTH % 8]])
+    pos = binary.find(terminator, SEED_LENGTH)
+    while pos != -1:
+        seed = decode_seed_at(binary, pos - SEED_LENGTH, key)
+        if seed:
+            return seed, pos - SEED_LENGTH
+        pos = binary.find(terminator, pos + 1)
+    return None
+
+
+def read_seed(img: Path | None, binary_path: Path | None) -> bytes:
+    """The 36-byte checksum seed, decoded from the MPC program (in a firmware image, or as is)."""
+    source = binary_path or img
+    binary = binary_path.read_bytes() if binary_path else extract_mpc_binary(img)
+    found = find_seed(binary)
+    if not found:
+        sys.exit(f"{source}: couldn't find the checksum seed. Is this a stock MPC OS Gen2 image or "
+                 f"program? A build that hides the seed differently needs its location added to "
+                 f"SEED_LOCATIONS.")
+    seed, offset = found
+    if offset not in (o for o, _ in SEED_LOCATIONS):
+        print(f"note: the seed is at 0x{offset:x} in this build, which SEED_LOCATIONS doesn't list yet")
+    return seed
 
 
 def read_template(device_dir: Path) -> tuple[list[tuple[str, str]], str]:
@@ -166,7 +212,9 @@ def check_device(device_dir: Path, seed: bytes) -> bool:
 def main() -> None:
     ap = argparse.ArgumentParser(description="Sign MPC device scripts (write <script>.ini with its checksum).")
     ap.add_argument("devices", nargs="+", type=Path, help="device folder(s), each with device.ini + <script>.lua")
-    ap.add_argument("--img", required=True, type=Path, help="stock MPC OS 3.10.1 or 3.11.0 Gen2 firmware image")
+    source = ap.add_mutually_exclusive_group(required=True)
+    source.add_argument("--img", type=Path, help="stock MPC OS Gen2 firmware image (.img), e.g. 3.10.1 or 3.11.0")
+    source.add_argument("--binary", type=Path, help="the MPC program, /usr/bin/MPC, copied off your own MPC")
     ap.add_argument("--check", action="store_true",
                     help="write nothing: report whether each signed .ini still matches its .lua and device.ini "
                          "(exit status 1 if any doesn't)")
@@ -175,7 +223,10 @@ def main() -> None:
         if not device_dir.is_dir():
             sys.exit(f"{device_dir}: not a device folder")
 
-    seed = read_seed(args.img)
+    for path in (args.img, args.binary):
+        if path is not None and not path.is_file():
+            sys.exit(f"{path}: no such file")
+    seed = read_seed(args.img, args.binary)
     if args.check:
         results = [check_device(device_dir, seed) for device_dir in args.devices]
         sys.exit(0 if all(results) else 1)

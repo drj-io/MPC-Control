@@ -11,8 +11,11 @@ gets in and what it needs.
 - **One topic per pull request.** A fix and an unrelated feature are two pull requests.
 - **For anything large**, such as a new controller or a change to how a controller
   behaves, open an issue first, so the idea can be agreed before the work is done.
-- The maintainer reviews and merges. Expect questions about what was tried on a real
-  MPC.
+- The maintainer reviews and merges (see [How a pull request is reviewed](#how-a-pull-request-is-reviewed)).
+  Expect questions about what was tried on a real MPC.
+- **Every pull request runs the tests on GitHub** (`.github/workflows/tests.yml`). A first
+  pull request's run waits until the maintainer has read it and approves it. GitHub has no
+  firmware, so it can't check signatures: the maintainer does that.
 
 A pull request isn't the only way to help. **A report of what happened on your MPC**
 (model, MPC OS version, controller, what worked and what didn't) is worth an issue of
@@ -26,18 +29,45 @@ its own: most of the compatibility table is still "untested".
 2. **An edited `.lua` is re-signed,** and its `.ini` is in the same pull request. The
    MPC ignores a script whose checksum doesn't match, without saying so. Sign with
    [`tools/sign_scripts.py`](tools/README.md) and your own firmware image, then run
-   `MPC_IMG=<your image> tests/run.sh`, which checks the signature too.
+   `MPC_IMG=<your image> tests/run.sh` (or `MPC_BIN=<the MPC program copied off your MPC>`),
+   which checks the signature too.
 3. **It says what was tried on hardware.** Name the MPC model and OS version, what you
    pressed and what happened, and what you could not try. "Untested on an MPC" is an
    acceptable answer for some changes, as long as it is said.
 4. **The docs agree with the change:** the controller's guide
-   (`controllers/<id>/README.md`), and its checklist and results
-   ([`docs/testing.md`](docs/testing.md), [`docs/testing-push-2.md`](docs/testing-push-2.md)).
+   (`controllers/<id>/README.md`), and its checklist and results (`docs/testing-<id>.md`;
+   the APC mini mk2's is [`docs/testing.md`](docs/testing.md)).
    Something learned about the MPC's script interface goes in
    [`docs/mpc-controller-scripts.md`](docs/mpc-controller-scripts.md), with the model,
    OS version and date it was seen on.
 5. **New behaviour has a test** in `tests/<id>/`, where the stand-in for the MPC can
    show it.
+6. **A breaking change is said so.** Anything that changes how an existing controller
+   behaves, its `settings.txt`, the installers' options or paths, the signing tool's
+   command line, or the test stand-in that other controllers use (the full list is in
+   [`docs/reviewing.md`](docs/reviewing.md#5-nothing-existing-breaks)). Say why, and what
+   people updating need to do.
+7. **Changes to the installers, tools, tests or CI are explained** in the pull request,
+   one line per change. They run on other people's computers, so they get the closest
+   read.
+
+## How a pull request is reviewed
+
+The maintainer follows [`docs/reviewing.md`](docs/reviewing.md), and the review on your
+pull request has the same four parts:
+
+1. **Malicious code.** Everything that runs (the scripts on the MPC, and the installers,
+   tools and tests on a computer) is read line by line before any of it is run. A script
+   runs as root inside the MPC software, and can load native code, read files, delete
+   clips and tracks, and save projects. Each such use needs a reason.
+2. **The tests pass**, on GitHub and on the maintainer's computer, for every controller,
+   with the signatures checked against MPC firmware.
+3. **A new device meets the release bar** (see [Adding a controller](#adding-a-controller)).
+   The maintainer can waive a requirement, and says which and why in the review.
+4. **Nothing existing breaks**, or the break is wanted, said, and documented.
+
+When a pull request conflicts with `main`, the maintainer usually resolves it on your
+branch ("Allow edits by maintainers") and says what was kept.
 
 ## Rules for particular files
 
@@ -65,8 +95,20 @@ the others, so a change to one can't break another.
    (`controllers/apc-mini-mk2/device.conf` explains the keys).
 2. Tests in `tests/<id>/`. Start from `tests/push-2/push2_test.lua`.
 3. Sign it, then `tests/run.sh <id>`.
-4. A guide (`controllers/<id>/README.md`), a MIDI reference and a hands-on checklist in
-   `docs/`, and a row in the tables of the main [`README.md`](README.md).
+4. A guide (`controllers/<id>/README.md`) with a **Caveats** section: where you tried it,
+   what you didn't try, and what it can't do. The Push 2's
+   [Known gaps](controllers/push-2/README.md#known-gaps) is an example.
+5. A hands-on checklist, `docs/testing-<id>.md`, with **at least one results row from your
+   own hardware**: the MPC model, MPC OS version and controller firmware version, what you
+   pressed and what happened, and what you couldn't try. A MIDI reference in `docs/` helps
+   whoever works on it next.
+6. Rows in the main [`README.md`](README.md): the controller table, the compatibility
+   table, and "Installing by hand".
+
+**The release bar.** Your own hardware results are enough to release a controller: the
+maintainer doesn't need to own it. It goes in marked 🟡 "tested by its author on
+<MPC model>", and becomes ✅ when a second person reports it working. The maintainer can
+waive a requirement above, and says which and why in the review.
 
 [`tests/README.md`](tests/README.md#adding-a-device) has the details.
 
@@ -81,6 +123,15 @@ the others, so a change to one can't break another.
   show them.
 - **A control that can destroy work in one press.** The controllers are played live, so
   nothing deletes more than one clip, and that takes a deliberate two-finger press.
+- **Binaries without their sources**, such as a native library or a program for the MPC.
+  Built files need their sources in the same pull request and a `.from` hash that the
+  tests check, as the Push 2's helper has.
+- **Obfuscated code**, or code assembled from strings.
+- **Network access** from a script, installer, tool or test.
+- **Writes on the MPC outside the device's own folder** under `Devices/`, apart from
+  restarting the MPC software when the user agrees.
+- **`package.loadlib`** (native code inside the MPC software) without an issue agreeing
+  it first.
 
 ## Licence
 

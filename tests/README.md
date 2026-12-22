@@ -20,9 +20,11 @@ For each device, `run.sh` checks that
 - the script that runs that helper on the MPC (`<helper>.sh`) is valid `sh`, and the built
   program, if it is there, was built from the helper's sources as they are now
   (`helper/build.sh` rebuilds it),
-- and, if you set `MPC_IMG` to a stock MPC OS 3.10.1 or 3.11.0 Gen2 firmware image, that the
-  checksum in the `.ini` is right for the `.lua`:
-  `MPC_IMG=~/Downloads/MPC-3.11.0-Gen2-update.img tests/run.sh`.
+- and, if you set `MPC_IMG` to a stock MPC OS 3.10.1 or 3.11.0 Gen2 firmware image, or
+  `MPC_BIN` to the MPC program copied off your own MPC (`scp root@<mpc>:/usr/bin/MPC ~/MPC`),
+  that the checksum in the `.ini` is right for the `.lua`:
+  `MPC_IMG=~/Downloads/MPC-3.11.0-Gen2-update.img tests/run.sh`, or `MPC_BIN=~/MPC tests/run.sh`.
+  MPC OS 3.10.1.12 and 3.11.0.12 check with the same seed, so either one checks every device.
   Without it, a script edited after signing passes here and is then silently ignored by
   the MPC, so run it this way before installing an edited script.
 
@@ -43,6 +45,7 @@ allows more).
 | `ni-jam/niJam_test.lua` | The Maschine JAM script against the stand-in, playing the helper's part: notes and CCs in as the helper sends them, its lights back out as sysex frames, checked byte by byte. `stub.new({ snapshots = "return {…}" })` is the `snapshots.txt` the helper keeps |
 | `ni-jam/helper_sh_test.sh` | `jam-helper.sh`, like the Push 2's, and its `probe` and `sim` commands |
 | `controllers/ni-jam/helper/*_test.go` (run by `go test`) | The helper: the JAM's USB reports in both directions (golden reports), the MIDI it makes of them, the lights, keys, strums, snapshots and the browser JAM |
+| `launchpad-pro-mk3/launchpadProMk3_test.lua` | The Launchpad Pro MK3 script against the stand-in, playing the Launchpad's DAW port: lights, faders, layout reports, the drum rack, snapshots and the step view. `env:sysex(bytes)` is a sysex from the device; `env.stepBarNotes`, `env.stepPage`, `env.stepBars` and `env.stepReads` stand in for the MPC's step buttons and their pages; `env.playhead` (the sequence's position, looping `env.loopStart`–`env.loopEnd`), `env.clipAt` (how far the selected clip has played: its step lights green there) and `env.playingClips` for the playhead and the clips playing |
 | `apc-mini-mk2/takeover_test.lua` | The APC's fader takeover rules (pickup / scaled / jump), each read from its own `fixtures/<mode>/settings.txt` |
 | `apc-mini-mk2/pin.sha256` | The sha256 of the `apcMiniMk2.lua` that was validated on hardware. If the script changes, this check fails: re-sign, re-run the hardware checklist, then update the pin |
 
@@ -56,4 +59,5 @@ allows more).
 
 These tests can't show that a call works on the real MPC. Each device also has a
 hands-on checklist: `docs/testing.md` (APC mini mk2), `docs/testing-push-2.md`,
-`docs/testing-ni-jam.md`.
+`docs/testing-ni-jam.md`, `docs/testing-launchpad-pro-mk3.md`,
+`docs/testing-mpk-mini-plus.md`.

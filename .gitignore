@@ -2,6 +2,8 @@
 # signer only needs one locally (see tools/README.md).
 *.img
 *.7z
+# the MPC program, copied off an MPC for sign_scripts.py --binary
+/MPC
 
 # MPC projects/samples that might be lying around while testing
 *.xpj
