@@ -9,6 +9,7 @@ you install the ones you own.
 | **Akai APC mini mk2** | Clip launcher, drum and note pads, faders for volume / pan / sends / Q-Links | [guide](controllers/apc-mini-mk2/README.md) | ✅ tested on the MPC XL |
 | **Ableton Push 2** | Clip launcher, transport, encoders for volume / pan / sends / Q-Links, drum pads and keys in scales, the MPC's screens, plugins, presets and browser from the Push, its display in 21 themes | [guide](controllers/push-2/README.md) | 🟡 first hardware pass on the MPC XL; [details](docs/testing-push-2.md) |
 | **Novation Launchpad Pro MK3** | Clip launcher in the clips' exact colours, gliding faders for volume / pan / sends / Q-Links, a drum rack of the MPC's 64 pads, a two-bar step view of the MPC's step sequencer, its own keys, chords and step sequencer playing MPC tracks, mix snapshots with morphs | [guide](controllers/launchpad-pro-mk3/README.md) | 🟡 works on the MPC Live III; [caveats](controllers/launchpad-pro-mk3/README.md#caveats) |
+| **Akai APC Key 25 mk2** | The MPC's pad banks A and B on the 4x4 grids in their colours, knobs K1–K8 as Q-Links, transport, undo, metronome and the MPC's screens on the round buttons; the keybed plays the track | [guide](controllers/apc-key-25-mk2/README.md) | 🟡 tested by its author on an MPC Live 1; [caveats](controllers/apc-key-25-mk2/README.md#caveats) |
 | **Akai MPK mini Plus** | Transport buttons (<< >> Stop Play Rec) drive the sequencer; knobs K1–K8 are Q-Links Q1–Q8 | [guide](controllers/mpk-mini-plus/README.md) | 🟡 tested by its author on the MPC One+ (3.11); [caveats](controllers/mpk-mini-plus/README.md#caveats) |
 
 ## The controllers in short
@@ -62,6 +63,18 @@ you install the ones you own.
 - **Fixed Length** turns the pads into **64 mix snapshots**, recalled at once or morphed
   over 1 to 32 beats.
 
+### APC Key 25 mk2
+
+- The bottom four rows of pads are the MPC's **pad banks A and B**: the left 4x4 is bank
+  A, the right 4x4 bank B, each pad lit in its MPC pad's own colour and following it.
+- The **top row** of pads shows whether the MPC is playing or recording, works as Play
+  and Rec, and holds the MPC's **Menu, Main, Undo and Copy** buttons.
+- The eight knobs are Q-Links (**13, 9, 5, 1** then **14, 10, 6, 2**), read as the pots
+  they are.
+- The round buttons are the transport, Shift, **undo and redo**, tap tempo, the
+  metronome, and eight of the MPC's **screens**; a button blinks while its screen shows.
+- The **keybed is left alone** and plays the current track, as without the script.
+
 ### MPK mini Plus
 
 - The transport buttons drive the MPC's sequencer: **<<** and **>>** move the playhead a
@@ -72,10 +85,12 @@ you install the ones you own.
 - The keys and pads are left alone and play the current track as before. The CCs, MIDI
   channel and Q-Links can all be changed in `settings.txt`.
 
-The Push 2, the Launchpad and the MPK mini Plus are the newer ones: what has and hasn't
-been tried on an MPC is in [`docs/testing-push-2.md`](docs/testing-push-2.md),
-[`docs/testing-launchpad-pro-mk3.md`](docs/testing-launchpad-pro-mk3.md) and
-[`docs/testing-mpk-mini-plus.md`](docs/testing-mpk-mini-plus.md).
+The Push 2, the Launchpad, the MPK mini Plus and the APC Key 25 mk2 are the newer ones:
+what has and hasn't been tried on an MPC is in
+[`docs/testing-push-2.md`](docs/testing-push-2.md),
+[`docs/testing-launchpad-pro-mk3.md`](docs/testing-launchpad-pro-mk3.md),
+[`docs/testing-mpk-mini-plus.md`](docs/testing-mpk-mini-plus.md) and
+[`docs/testing-apc-key-25-mk2.md`](docs/testing-apc-key-25-mk2.md).
 
 Each controller runs as a **device script**, a small Lua program the MPC itself loads
 when the controller is plugged in. Nothing on the MPC is patched or replaced. (The
@@ -83,25 +98,31 @@ Push 2 adds a helper program beside its script: see [How it works](#how-it-works
 
 ## Compatibility
 
-| | APC mini mk2 | Push 2 | Launchpad Pro MK3 | MPK mini Plus |
-|---|---|---|---|---|
-| **MPC XL**, MPC OS 3.10.1.12 | ✅ Tested end-to-end | 🟡 First hardware pass; [what has been checked](docs/testing-push-2.md) | ❔ Untested; please report | ❔ Untested; please report |
-| **MPC Live III**, MPC OS 3.10.1.12 | 🟡 Should work, but untested | ❔ Untested | ❔ Untested | ❔ Untested |
-| **MPC Live III**, MPC OS 3.11.0.12 | ✅ Works; [what has been checked](docs/testing.md#mpc-os-311012--mpc-live-iii-2026-12-18) | ✅ Works; [what has been checked](docs/testing.md#mpc-os-311012--mpc-live-iii-2026-12-18) | ✅ Works; [what has been checked](docs/testing-launchpad-pro-mk3.md) and [caveats](controllers/launchpad-pro-mk3/README.md#caveats) | ❔ Untested; please report |
-| **MPC One+**, MPC OS 3.11.0.12 | ❔ Untested; the signature is valid on 3.11 | ❔ The same | ❔ The same | 🟡 Tested by its author: transport and Q-Links; [what has been checked](docs/testing-mpk-mini-plus.md) |
-| Other Gen2 MPCs (Key 37/61, …) | ❔ Untested — probably works on 3.10.1.12 and 3.11.0.12; please report | ❔ Untested; please report | ❔ Untested; please report | ❔ Untested; please report |
-| Other MPC OS versions | ❔ Untested — the MPC may refuse to load the script (see [Signing](#editing-the-script-and-signing)) | ❔ The same | ❔ The same | ❔ The same |
+| | APC mini mk2 | Push 2 | Launchpad Pro MK3 | MPK mini Plus | APC Key 25 mk2 |
+|---|---|---|---|---|---|
+| **MPC XL**, MPC OS 3.10.1.12 | ✅ Tested end-to-end | 🟡 First hardware pass; [what has been checked](docs/testing-push-2.md) | ❔ Untested; please report | ❔ Untested; please report | ❔ Untested; please report |
+| **MPC Live III**, MPC OS 3.10.1.12 | 🟡 Should work, but untested | ❔ Untested | ❔ Untested | ❔ Untested | ❔ Untested |
+| **MPC Live III**, MPC OS 3.11.0.12 | ✅ Works; [what has been checked](docs/testing.md#mpc-os-311012--mpc-live-iii-2026-12-18) | ✅ Works; [what has been checked](docs/testing.md#mpc-os-311012--mpc-live-iii-2026-12-18) | ✅ Works; [what has been checked](docs/testing-launchpad-pro-mk3.md) and [caveats](controllers/launchpad-pro-mk3/README.md#caveats) | ❔ Untested; please report | ❔ Untested; please report |
+| **MPC One+**, MPC OS 3.11.0.12 | ❔ Untested; the signature is valid on 3.11 | ❔ The same | ❔ The same | 🟡 Tested by its author: transport and Q-Links; [what has been checked](docs/testing-mpk-mini-plus.md) | ❔ The same |
+| **MPC Live 1** (first generation), up to date | ❔ Untested | ❔ Untested | ❔ Untested | ❔ Untested | 🟡 Tested by its author; [what has been checked](docs/testing-apc-key-25-mk2.md) |
+| Other Gen2 MPCs (Key 37/61, …) | ❔ Untested — probably works on 3.10.1.12 and 3.11.0.12; please report | ❔ Untested; please report | ❔ Untested; please report | ❔ Untested; please report | ❔ Untested; please report |
+| Other MPC OS versions | ❔ Untested — the MPC may refuse to load the script (see [Signing](#editing-the-script-and-signing)) | ❔ The same | ❔ The same | ❔ The same | ❔ The same |
 
 Every script's signature is valid on both **MPC OS 3.10.1.12 and 3.11.0.12**: 3.11
 checks scripts with the same secret value as 3.10.1 (checked on 2026-12-15 against the
 3.11.0.12 program from an MPC One+). A later MPC OS could change it; then re-sign
 ([Signing](#editing-the-script-and-signing)), or turn on **Unverified Controller
 Scripts** in the MPC's preferences (MPC OS 3.11), which loads scripts that aren't signed.
+Both were read from **Gen2** firmware. Whether a first-generation MPC checks scripts the
+same way is unknown, so on an MPC Live 1 or X, turn **Unverified Controller Scripts** on
+if a script doesn't load.
 
 The installer is ✅ tested on **macOS**, and ❔ untested on **Linux** and **Windows**.
 
-The APC mini mk2 and Push 2 need the MPC's **clip workflow** (the Clip Matrix). If the
-controller lights every pad red, your MPC doesn't have it enabled.
+The APC mini mk2, Push 2 and Launchpad Pro MK3 need the MPC's **clip workflow** (the
+Clip Matrix). If the controller lights every pad red, your MPC doesn't have it enabled.
+The MPK mini Plus and APC Key 25 mk2 scripts don't touch the clip matrix, so they work
+without it.
 
 ## Install
 
@@ -134,7 +155,7 @@ The installer asks for the MPC's address (or pass it: `./install.sh mpc-xl.local
 checks the MPC's model and OS version, and asks **which controllers** to install: a
 list you tick, with the ones already on the MPC ticked for you. For each it copies two
 files to its own folder under `MPC Documents/Devices/` on the MPC (`/nvme` on the MPC
-XL and Live III, `/storage` on the MPC One+) and verifies the copy. The **Push 2** also gets the program that draws on its display, in the same
+XL and Live III, `/storage` on the MPC One+, `/media/az01-internal-sd` on the MPC Live 1) and verifies the copy. The **Push 2** also gets the program that draws on its display, in the same
 folder, started at once (this doesn't touch the MPC software).
 
 To skip the list, name them: `./install.sh --device push-2 mpc-xl.local`, several as
@@ -193,7 +214,8 @@ Any SFTP client (Cyberduck, FileZilla, WinSCP…) works too. Connect to the MPC 
 a client that converts line endings breaks the script.
 
 Where `MPC Documents` is depends on the model: **`/nvme/MPC Documents`** on the MPC XL
-and Live III, **`/storage/MPC Documents`** on the MPC One+ (which has no `/nvme`). The
+and Live III, **`/storage/MPC Documents`** on the MPC One+ (which has no `/nvme`), and
+**`/media/az01-internal-sd/MPC Documents`** on the first-generation MPC Live. The
 installers find whichever the MPC has.
 
 | Controller | Folder | Files, from `controllers/` |
@@ -202,6 +224,7 @@ installers find whichever the MPC has.
 | Push 2 | `Push 2` | `push-2/push2.ini`, `push2.lua`, and for the display and the keys `push2-helper`, `push2-helper.sh`, `push2-helper.so` |
 | Launchpad Pro MK3 | `Launchpad Pro MK3` | `launchpad-pro-mk3/launchpadProMk3.ini`, `launchpadProMk3.lua` |
 | MPK mini Plus | `MPK mini Plus Transport` | `mpk-mini-plus/mpkMiniPlusTransport.ini`, `mpkMiniPlusTransport.lua` |
+| APC Key 25 mk2 | `APC Key 25 mk2` | `apc-key-25-mk2/apcKey25mk2.ini`, `apcKey25mk2.lua` |
 
 A text file named `settings.txt` in the same folder holds the choices, and is optional.
 APC mini mk2: the one line `faderTakeover = scaled` (or `jump`; without it, pickup).
@@ -216,7 +239,8 @@ Each controller has a full guide (every button, the modes, what the lights mean,
 troubleshooting): [APC mini mk2](controllers/apc-mini-mk2/README.md),
 [Push 2](controllers/push-2/README.md),
 [Launchpad Pro MK3](controllers/launchpad-pro-mk3/README.md),
-[MPK mini Plus](controllers/mpk-mini-plus/README.md).
+[MPK mini Plus](controllers/mpk-mini-plus/README.md),
+[APC Key 25 mk2](controllers/apc-key-25-mk2/README.md).
 
 **APC mini mk2** quick reference:
 
@@ -262,6 +286,20 @@ troubleshooting): [APC mini mk2](controllers/apc-mini-mk2/README.md),
 | Knobs K1–K8 | Q-Links Q1–Q8 |
 | Keys, pads | Play the current track, as without the script |
 
+**APC Key 25 mk2** quick reference:
+
+| Control | Does | With Shift |
+|---|---|---|
+| Pads, rows 1–4 | The MPC's pad banks A (left 4x4) and B (right 4x4), in their colours | |
+| Pads, top row | Play, Rec, two spare, then Menu, Main, Undo, Copy | |
+| Play, Rec | Play / stop; record | Play from the start |
+| Stop All Clips, Rec Arm | Stop; overdub | |
+| Up / Down / Left / Right | Undo / Redo / tap tempo / metronome | |
+| Volume / Pan / Send / Device | Track Mixer / Pad Mixer / Track View / Track Edit | |
+| Clip Stop / Solo / Mute, Select | Next Sequence / Pad Mute / Track Mute, Main | |
+| Knobs K1–K8 | Q-Links 13, 9, 5, 1 then 14, 10, 6, 2 | |
+| Keys | Play the current track, as without the script | |
+
 ## How it works
 
 MPC OS 3.10.1 and later have a built-in **Lua controller-script layer**: it scans
@@ -272,8 +310,8 @@ actions (launch clip/row, stop track, volume…) when you press things. The MPC 
 loads a script whose `.ini` carries a matching checksum, unless **Unverified Controller
 Scripts** is on (a preference added in MPC OS 3.11). The `.ini` files in this repo are
 already signed, and the same signature is valid on MPC OS 3.10.1.12 and 3.11.0.12, so
-installing needs no signing. What you can choose (the APC's fader takeover, the Push 2's
-theme and play colour, the MPK's CCs and Q-Links) is kept in a
+installing needs no signing. What you can choose (the APC mini mk2's fader takeover, the Push 2's
+theme and play colour, the MPK's and the APC Key 25's CCs and Q-Links) is kept in a
 `settings.txt` beside the script, which the script reads when it loads and each time the
 controller is plugged in.
 
@@ -289,7 +327,7 @@ More detail: [`docs/`](docs/).
 ## Editing the script and signing
 
 The MPC loads a script (`apcMiniMk2.lua`, `push2.lua`, `launchpadProMk3.lua`,
-`mpkMiniPlusTransport.lua`) only if the `checksum=` in the
+`mpkMiniPlusTransport.lua`, `apcKey25mk2.lua`) only if the `checksum=` in the
 `.ini` beside it matches, so **any** edit to a `.lua` (even a comment) needs re-signing. A future MPC OS update
 could also change what the checksum is computed with (3.11 kept it, so the same `.ini`
 files work on 3.10.1 and 3.11). Either way,
@@ -315,9 +353,9 @@ the repo, so this is only for changing the helper.
 install.sh / install.bat / install.ps1   installers (macOS+Linux / Windows)
 CONTRIBUTING.md                          how to propose a change; what a pull request needs
 controllers/<controller>/                one folder per controller: apc-mini-mk2, push-2,
-                                         launchpad-pro-mk3, mpk-mini-plus
+                                         launchpad-pro-mk3, mpk-mini-plus, apc-key-25-mk2
   <script>.lua     the controller script (apcMiniMk2.lua, push2.lua, launchpadProMk3.lua,
-                   mpkMiniPlusTransport.lua)
+                   mpkMiniPlusTransport.lua, apcKey25mk2.lua)
   <script>.ini     its signed descriptor (ports + script + checksum)
   device.ini       unsigned template, used only when re-signing
   device.conf      what the installer needs: name, folder on the MPC, script, settings
@@ -345,6 +383,7 @@ docs/
   testing-push-2.md          Push 2: the same
   testing-launchpad-pro-mk3.md   Launchpad Pro MK3: the same
   testing-mpk-mini-plus.md   MPK mini Plus: the same
+  testing-apc-key-25-mk2.md  APC Key 25 mk2: the same
   push-2-display.md          Push 2: how the display is driven, and what is left to do
   images/push-2-themes/      Push 2: pictures of the 21 themes
 ```
@@ -379,6 +418,15 @@ docs/
   steps are 16ths in 4/4.
 - Snapshots are lost when the MPC software restarts.
 - Snapshots, Chord, and Clear / Duplicate haven't been tried by hand yet.
+
+**APC Key 25 mk2** (more in its [guide](controllers/apc-key-25-mk2/README.md#caveats))
+
+- Only pad banks A and B; nothing changes the bank from the APC.
+- The pads play drum pads, never clips, so none of the clip-matrix work applies here.
+- Every light is sent again every 500 ms, whether or not it changed.
+- Two pads of the top row do nothing yet.
+- Tried only on an MPC Live 1, and the knobs and Shift + Play were changed after that
+  test; see [what has been checked](docs/testing-apc-key-25-mk2.md).
 
 **MPK mini Plus** (more in its [guide](controllers/mpk-mini-plus/README.md#caveats))
 
@@ -423,3 +471,9 @@ MIT — see [`LICENSE`](LICENSE).
   Font License ([list](controllers/push-2/helper/fonts/README.md)).
 - The **Launchpad Pro MK3** script was written here, with patterns from the APC mini mk2
   script. Its MIDI is from Novation's *Launchpad Pro [MK3] Programmer's Reference Manual*.
+- The **MPK mini Plus** script was written and tested on an MPC One+ by
+  **[Elratauru](https://github.com/Elratauru)** (Alfonso Carvallo) and contributed in
+  [PR #1](https://github.com/drj-io/MPC-Control/pull/1), along with the signer's wider
+  seed search, its `--binary` option and the installers' support for the One+.
+- The **APC Key 25 mk2** script was written and tested on an MPC Live 1 by
+  **Easy_Spite_5119**, who shared it on Reddit and gave permission to include it here.

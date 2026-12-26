@@ -49,8 +49,8 @@ Easiest: double-click install.bat. Or, from PowerShell in this folder:
 
 The MPC must have Developer SSH access turned on (see README.md). For each device the
 script copies two files to <MPC Documents>/Devices/<device folder>/ on the MPC, where
-<MPC Documents> is /nvme/MPC Documents (MPC XL, Live III) or /storage/MPC Documents (MPC
-One+), whichever the MPC has (for
+<MPC Documents> is /nvme/MPC Documents (MPC XL, Live III), /storage/MPC Documents (MPC
+One+) or /media/az01-internal-sd/MPC Documents (MPC Live 1), whichever the MPC has (for
 the APC mini mk2 also a small settings.txt holding the fader takeover; for the Push 2
 its settings.txt, if -Theme or -PlayColour is given). The MPC loads them the next time
 its software starts.
@@ -84,8 +84,9 @@ $ErrorActionPreference = 'Stop'
 # quotes inside arguments passed to native programs like ssh.
 $Controllers = Join-Path $PSScriptRoot 'controllers'   # one folder per device
 # Where MPC Documents is: /nvme on the MPC XL and Live III, /storage on the MPC One+ (which has
-# no /nvme). The first one the MPC has is used; scripts go in its Devices folder.
-$DocsCandidates = @('/nvme/MPC Documents', '/storage/MPC Documents')
+# no /nvme), /media/az01-internal-sd on the first-generation MPC Live (reported 2026-12-23).
+# The first one the MPC has is used; scripts go in its Devices folder.
+$DocsCandidates = @('/nvme/MPC Documents', '/storage/MPC Documents', '/media/az01-internal-sd/MPC Documents')
 $DevicesDir = "$($DocsCandidates[0])/Devices"         # set from what the MPC has, once connected
 $Stage = '/tmp/mpc-devices-install'
 $TestedVersions = @('3.10.1.12', '3.11.0.12')

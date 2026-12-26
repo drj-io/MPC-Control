@@ -17,8 +17,10 @@ The app scans two locations:
   second reference for the API — a full working clip-launch script).
 - **User:** `<MPC Documents>/Devices/<folder>/`. On **Gen2** hardware (MPC XL, Live
   III, One+ …) MPC Documents is on **`/nvme`**, so the path is
-  **`/nvme/MPC Documents/Devices/<folder>/`**. (`/storage/...`, seen in some community
-  docs, is a different model's layout and is an empty, unused directory on the XL.)
+  **`/nvme/MPC Documents/Devices/<folder>/`**. On an **MPC One+** it is `/storage` (the
+  One+ has no `/nvme`; `/storage` is an empty, unused directory on the XL), and on a
+  **first-generation MPC Live** `/media/az01-internal-sd` (reported 2026-12-23 with the
+  APC Key 25 mk2 script). The installers try all three.
 
 Files on `/nvme` **persist across reboots**, so the controller survives power cycles —
 unlike the `remote` add-in, whose preload lives on `/run` (tmpfs) and is lost on
@@ -347,6 +349,10 @@ The help text also names things a script does **not** get: those are marked.
   `Looper`, `Clip Matrix`, `Clip Editor`, `Grid View`; elsewhere `Browser`,
   `Channel Mixer`, `Pad Mixer`, `Track Edit`, `Sample Edit`. The Push 2 script tries a
   screen's likely names in turn and keeps the one after which `CurrentMode` reads it.
+  Reported working on an **MPC Live 1** (the APC Key 25 mk2 script, 2026-12-23):
+  `Track Mixer`, `Pad Mixer`, `Track View`, `Track Edit`, `Next Sequence`, `Pad Mute`,
+  `Track Mute` and `Main Mode` — so `Pad Mute` and `Track Mute` are names too, though
+  they are not in the list above, and a first-generation MPC takes them as well.
 - **Clips.** `mpc.clipMatrix`: `CreateClip` ("Create a clip in an empty slot"), `HasClip`,
   `DeleteClip`, `EditClip`, `CopyClip(fromColumn, fromRow, toColumn, toRow)`,
   `GetSelectedClipColumn()`, `GetSelectedClipRow()`. Coordinates are the whole matrix's,

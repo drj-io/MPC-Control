@@ -43,6 +43,8 @@ allows more).
 | `push-2/push2_test.lua` | The Push 2 script, loaded for real against the stand-in. `stub.new({ libraries = { os = … }, loadlib = … })` is what the script finds in `package.loaded` and as `package.loadlib`; by default there is neither, so a script under test can never run a program or load a library on your computer |
 | `push-2/helper_sh_test.sh` | `push2-helper.sh`, which runs the display helper on the MPC as a service, against stand-ins for `systemctl`, `systemd-run` and `pidof`: what it asks systemd for, and that it never leaves two helpers running |
 | `launchpad-pro-mk3/launchpadProMk3_test.lua` | The Launchpad Pro MK3 script against the stand-in, playing the Launchpad's DAW port: lights, faders, layout reports, the drum rack, snapshots and the step view. `env:sysex(bytes)` is a sysex from the device; `env.stepBarNotes`, `env.stepPage`, `env.stepBars` and `env.stepReads` stand in for the MPC's step buttons and their pages; `env.playhead` (the sequence's position, looping `env.loopStart`–`env.loopEnd`), `env.clipAt` (how far the selected clip has played: its step lights green there) and `env.playingClips` for the playhead and the clips playing |
+| `apc-key-25-mk2/apcKey25mk2_test.lua` | The APC Key 25 mk2 script against the stand-in, playing its Control port: the pads on the MPC's virtual pads, their colours through the APC's palette, the top row holding the MPC's buttons, the transport, the screen buttons, the knobs on the Q-Links, and `settings.txt`. `stub.new({ without = { "commandManager" } })` takes a call away, to check the script says so and carries on |
+| `mpk-mini-plus/transport_test.lua` | The MPK mini Plus script against a small stand-in of its own (it needs little of the MPC): the transport CCs, the knobs on the Q-Links, and `settings.txt` from `fixtures/<none|custom>/` |
 | `apc-mini-mk2/takeover_test.lua` | The APC's fader takeover rules (pickup / scaled / jump), each read from its own `fixtures/<mode>/settings.txt` |
 | `apc-mini-mk2/pin.sha256` | The sha256 of the `apcMiniMk2.lua` that was validated on hardware. If the script changes, this check fails: re-sign, re-run the hardware checklist, then update the pin |
 
@@ -56,4 +58,5 @@ allows more).
 
 These tests can't show that a call works on the real MPC. Each device also has a
 hands-on checklist: `docs/testing.md` (APC mini mk2), `docs/testing-push-2.md`,
-`docs/testing-launchpad-pro-mk3.md`.
+`docs/testing-launchpad-pro-mk3.md`, `docs/testing-mpk-mini-plus.md`,
+`docs/testing-apc-key-25-mk2.md`.

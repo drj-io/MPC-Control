@@ -332,7 +332,7 @@ function M.new(options)
   local surface = { pads = pads, qlinks = qlinksMade };
   for _, id in ipairs({ "noteRepeat", "fullLevel", "sixteenLevel", "sounds", "erase", "main", "menu", "browser",
                         "trackMixer", "padMixer", "matrix", "grid", "programEdit", "stop", "stepSeqPrev",
-                        "stepSeqNext" }) do
+                        "stepSeqNext", "shift", "copy", "undo", "tapTempo" }) do
     surface[id] = strict("controlSurface." .. id, {
       Hold = function() called(id .. ".Hold"); env.heldButtons[id] = true; end,
       Release = function() called(id .. ".Release"); env.heldButtons[id] = nil; end,
@@ -375,9 +375,12 @@ function M.new(options)
     end });
   -- The screens. RequestModeChange to a name that isn't in the list changes nothing.
   -- (The MPC gives a script no list of the names. The MPC XL took "Main Mode", "Browser",
-  -- "Track Mixer" and "Track Edit" on 2026-12-10; the others are a guess from the program's text.)
+  -- "Track Mixer" and "Track Edit" on 2026-12-10, and "Track View", "Next Sequence", "Pad Mute"
+  -- and "Track Mute" were reported working on an MPC Live 1 on 2026-12-23 (the APC Key 25 mk2
+  -- script); the others are a guess from the program's text.)
   local modes = options.modes or { "Main Mode", "Grid View", "Track Mixer", "Pad Mixer", "Browser", "Clip Matrix",
-                                   "Track Edit", "Sample Edit", "Step Sequencer" };
+                                   "Track Edit", "Sample Edit", "Step Sequencer", "Track View",
+                                   "Next Sequence", "Pad Mute", "Track Mute" };
   local engineMode = { CurrentMode = prop("CurrentMode", modes[1]), CurrentPopup = prop("CurrentPopup", "No Popup") };
   engineMode.RequestModeChange = function(name)
     called("RequestModeChange", name);
